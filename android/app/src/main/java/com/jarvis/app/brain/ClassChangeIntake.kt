@@ -68,6 +68,23 @@ object ClassChangeIntake {
     }
 
     /**
+     * Once per build: the last day's group lines read again by the class reader, each on its own day (2026-11-24: "COSC 428
+     * Kesho 8am. Get ready to present…" and "Cosc 464 cat 2nd dec" were read by the old rules the same evening the
+     * reader learnt them). What is already on record is not proposed twice ([Consequence.intake]).
+     */
+    suspend fun catchUp(app: JarvisApp, nowMs: Long = System.currentTimeMillis()) {
+        val prefs = app.getSharedPreferences("jarvis_class_catchup", android.content.Context.MODE_PRIVATE)
+        val build = com.jarvis.app.AppVersion.code(app)
+        if (prefs.getInt("caught_up", -1) == build) return
+        prefs.edit().putInt("caught_up", build).apply()
+        val lines = runCatching { app.container.messages.since(nowMs - 24 * 3_600_000L) }.getOrDefault(emptyList()).filter { it.group }
+        for (m in lines) {
+            val day = Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalDate()
+            runCatching { handle(app, m.convoTitle, m.text, day, nowMs) }
+        }
+    }
+
+    /**
      * Read [change] against what is on record, and keep it as a proposal when it is news.
      * A change worked out elsewhere comes in here too (a listing read line by line, the
      * Dell's reading, an event poster), so every proposal passes the same checks and is one

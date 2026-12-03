@@ -19,7 +19,8 @@ class RecommendationsTest {
     fun `interventions become recommendations in their tab, cut to size, with evidence`() {
         val recs = Recommendations.of(listOf(i("class:COSC 451", Intervention.TYPE_CLASS, 4, Urgency.URGENT), i("budget:day", Intervention.TYPE_BUDGET, 2, Urgency.NORMAL)), null, ms)
         val cls = recs.first { it.scope == RecScope.TASKS }
-        assertTrue(cls.why.length <= Recommendations.WHY_MAX)
+        // Whole, never cut with "…" (2026-12-01).
+        assertTrue(cls.why.endsWith("must be cut down"))
         assertEquals(listOf("TIMETABLE 10:00"), cls.evidence)
         assertEquals(listOf(InterventionAction.GOING, InterventionAction.SKIP), cls.actions)
         assertEquals(RecScope.MONEY, recs.first { it.interventionId == "budget:day" }.scope)

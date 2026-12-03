@@ -108,14 +108,27 @@ object Geofences {
                 runCatching {
                     client.addGeofences(request, pending(context))
                         .addOnSuccessListener {
-                            prefs.edit().putString(KEY, sig).apply()
+                            prefs.edit().putString(KEY, sig).remove(REFUSED).apply()
                             Log.i(TAG, "watching ${fences.size} place(s)")
                         }
-                        .addOnFailureListener { e -> Log.i(TAG, "geofences refused: ${e.message}") }
+                        .addOnFailureListener { e ->
+                            Log.i(TAG, "geofences refused: ${e.message}")
+                            // 1000 is Play's "not available": Google Location Accuracy is off, so no place has a fence and an
+                            // arrival waits for the quarter-hour tick. Kept so HOME can ask him to turn it on (2026-12-02).
+                            if ((e as? com.google.android.gms.common.api.ApiException)?.statusCode == com.google.android.gms.location.GeofenceStatusCodes.GEOFENCE_NOT_AVAILABLE) {
+                                prefs.edit().putLong(REFUSED, System.currentTimeMillis()).apply()
+                            }
+                        }
                 }
             }
         }.onFailure { Log.i(TAG, "geofencing unavailable: ${it.message}") }
     }
+
+    private const val REFUSED = "refused_at"
+
+    /** Play refused the fences because Google Location Accuracy is off; cleared by the next fences that take. */
+    fun refused(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(REFUSED, 0L) > 0L
 
     /** Fences are dropped on reboot and on a Play Services data clear; forget the signature so the next tick re-adds them. */
     fun forget(context: Context) {

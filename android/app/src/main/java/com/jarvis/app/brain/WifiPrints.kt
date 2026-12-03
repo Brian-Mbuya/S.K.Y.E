@@ -41,12 +41,26 @@ object WifiPrints {
         if (connected != null) book.keys.filter { connected in known(it) }.singleOrNull()?.let { return it }
         val scores = book.keys.map { it to known(it).count { b -> b in seen } }.filter { it.second >= MIN_OVERLAP }.sortedByDescending { it.second }
         val top = scores.firstOrNull() ?: return null
-        return top.first.takeIf { scores.getOrNull(1)?.second != top.second }
+        // Clearly more than the next, not one more (2026-12-01: GYM, ROTARACT and HOSTEL, a few hundred metres apart and
+        // sharing access points, swapped every 6-30 minutes on a one-point lead, and each swap was a gym visit).
+        val next = scores.getOrNull(1)?.second ?: 0
+        return top.first.takeIf { top.second >= 2 * next || top.second - next >= CLEAR_LEAD }
     }
 
+    /** How many more agreeing access points the top place needs over the next when it is not twice as many. */
+    const val CLEAR_LEAD = 4
+
     /** What the access points change: they beat a fix or a guess from history, never his word or a network he named. */
+    // A sharp GPS fix in one of his places is where he is: the access points only say which part of it (the library within
+    // campus), never another place across town (2026-12-02: at home with a ±19 m fix, the prints said HOSTEL for ten minutes,
+    // and every such flip was a trip the learners counted).
     fun over(resolved: ResolvedPlace?, printed: String?, nowMs: Long): ResolvedPlace? =
-        if (printed != null && (resolved == null || resolved.basis == "spot" || resolved.basis == "history")) ResolvedPlace(printed, "print", nowMs) else resolved
+        when {
+            printed == null -> resolved
+            resolved == null || resolved.basis == "history" -> ResolvedPlace(printed, "print", nowMs)
+            resolved.basis == "spot" && PlaceAreas.area(resolved.place) == PlaceAreas.area(printed) -> ResolvedPlace(printed, "print", nowMs)
+            else -> resolved
+        }
 
     fun read(context: Context): WifiBook =
         runCatching {

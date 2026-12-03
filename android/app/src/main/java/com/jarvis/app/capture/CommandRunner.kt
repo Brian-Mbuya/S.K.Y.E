@@ -59,13 +59,8 @@ object CommandRunner {
         return when (command) {
             is Command.Capture -> ToolResult(ToolResult.Status.NOT_A_TOOL, "For the capture parser.")
             Command.WhatsNext -> done(WatchLine.whatsNext(container.context.build()))
-            // Where things stand, said out loud when he lets Jarvis speak — and shown either way.
-            Command.Status ->
-                done(
-                    com.jarvis.app.brain.Briefing.status(container.context.build()).also {
-                        if (com.jarvis.app.speech.Voice.enabled(app)) com.jarvis.app.speech.Voice.say(app, it)
-                    },
-                )
+            // Where things stand, shown (no voice, 2026-11-21).
+            Command.Status -> done(com.jarvis.app.brain.Briefing.status(container.context.build()))
             Command.Snooze -> {
                 val ringing = AlarmService.ringing.value
                 val live = WatchControls.live(container.context.build().interventions)
@@ -86,9 +81,14 @@ object CommandRunner {
                 }
             }
             is Command.Timer -> {
-                val at = ZonedDateTime.now().plusMinutes(command.minutes.toLong())
-                val row = LocalReminders.add(container, context, "Timer — ${command.minutes} min", at)
-                done("Timer set — rings at ${at.format(CLOCK)}.", undo = ToolCall("remove_reminder", mapOf("reminder_id" to row.id)))
+                // The Clock app runs it (2026-11-21, Brian: the phone already does that): its own timer screen and sound.
+                if (com.jarvis.app.control.PhoneApps.timer(context, command.minutes)) {
+                    done("Timer started in your Clock app — ${command.minutes} min.")
+                } else {
+                    val at = ZonedDateTime.now().plusMinutes(command.minutes.toLong())
+                    val row = LocalReminders.add(container, context, "Timer — ${command.minutes} min", at)
+                    done("No Clock app took it; Skye reminds you at ${at.format(CLOCK)}.", undo = ToolCall("remove_reminder", mapOf("reminder_id" to row.id)))
+                }
             }
             is Command.Gym -> gym(container, command.start)
             is Command.OpenApp -> {

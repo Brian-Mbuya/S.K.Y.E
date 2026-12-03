@@ -83,6 +83,28 @@ object DayPins {
  * the alarm when the slot moves, and asks once — with its cost — about a slot he let pass ([FollowThrough]).
  */
 object DayTick {
+    /** Room around a gym session for the way there and back. */
+    private const val GYM_ROOM_MS = 30 * 60_000L
+
+    /** How long a meeting or reminder is taken to hold the time, when nothing says. */
+    private const val MEETING_MS = 60 * 60_000L
+
+    /**
+     * How long a gym session of his is: what his stays at the gym say, else what he said ("like an hour"), never the routine's
+     * stored 75 minutes or a club's two hours (2026-12-02).
+     */
+    suspend fun gymMinutes(container: AppContainer, nowMs: Long, @Suppress("UNUSED_PARAMETER") stored: Int?): Long =
+        (runCatching { GymConfirm.usualStayMinutes(container.database.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 56L * 86_400_000L), nowMs) }.getOrNull() ?: 60).toLong()
+
+    /** Walking to the gym, from his trips; a quarter of an hour until they say otherwise. */
+    const val GYM_WALK_MIN = 15L
+
+    /** An event that is a session at the gym: a boxing or fitness club, training. */
+    val GYM_EVENT = Regex("""(?i)\b(gym|boxing|fitness|workout|training|weightlifting|karate|taekwondo)\b""")
+
+    /** A ring that is a meeting holds its hour; any other ring (a task, a reminder) only its moment. */
+    private val MEETING = Regex("""(?i)^(see|meet|meeting|appointment|interview)\b""")
+
     private const val ASKED = "skye_followthrough"
 
     fun asked(context: Context): Set<String> = context.getSharedPreferences(ASKED, Context.MODE_PRIVATE).all.keys
@@ -128,26 +150,69 @@ object DayTick {
             if (java.time.temporal.ChronoUnit.DAYS.between(day, today) > FollowThrough.LESSON_DAYS) null else id to FollowThrough.Learned(why, hour, day)
         }.toMap()
 
+    /**
+     * Tomorrow as Skye would plan it now (2026-11-24, "tasks are still empty" at 20:40): the same planner from his usual
+     * wake to wind-down, so the evening shows what tomorrow holds. A preview: nothing is pinned or rung from it.
+     */
+    fun tomorrow(context: Context, ctx: JarvisContext): OneDay {
+        val day = ctx.now.toLocalDate().plusDays(1)
+        val zone = ctx.now.zone
+        val wake = runCatching { com.jarvis.app.sensors.RoutinePlanner.wakeTime(ctx.routine, ClassChanges.apply(ctx.slots, day, ctx.changes), day, zone) }.getOrNull() ?: java.time.LocalTime.of(7, 0)
+        val from = day.atTime(wake).atZone(zone)
+        // Tomorrow's classes as the timetable and accepted changes have them: the plan works around them and shows them.
+        val classes =
+            runCatching { ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), day.atTime(12, 0).atZone(zone)) }.getOrDefault(emptyList())
+                .filterNot { it.optional }
+                .map { com.jarvis.app.ui.Commitment(com.jarvis.app.ui.Commitment.Kind.CLASS, it.code, it.start, it.end, it.venue, key = "class:${it.code}") }
+        val planned = build(context, ctx, from, classes)
+        // The rest of his day, in the gaps the work left: the gym, time out, as Skye's plan, never over a class.
+        val end = DayPlan.dayEnd(from, null, ctx.bedtime)
+        return planned.copy(plan = planned.plan.copy(entries = TomorrowPlan.fill(planned.plan.entries, from, end)))
+    }
+
     /** The day as HOME and the worker both see it. */
-    fun build(context: Context, ctx: JarvisContext): OneDay {
-        val now = ctx.now
+    fun build(
+        context: Context,
+        ctx: JarvisContext,
+        from: java.time.ZonedDateTime = ctx.now,
+        extra: List<com.jarvis.app.ui.Commitment> = emptyList(),
+        tasks: List<com.jarvis.app.data.local.CachedTask> = ctx.tasks,
+        coursework: List<Coursework> = ctx.coursework,
+    ): OneDay {
+        val now = from
+        // Work handed in at a class (2026-11-24: "COSC 428 Kesho 8am. Get ready to present your group project"): from that
+        // class on, the unit's coursework due within three days is done, so no block, no ring and no revision is planned
+        // for it after the class, on that day or the days after (his Wednesday had "Revise COSC 428" at 11:00 and "COSC 428
+        // assignment due tomorrow" at 19:00 after the 08:00 presentation).
+        val deliveries = TomorrowPlan.deliveries(ctx.changes, ctx.tasks.map { it.title }, ctx.now.toLocalDate().minusDays(1), now.toLocalDate(), now.zone)
+        val deliveredTasks = tasks.filterNot { t -> deliveries.keys.any { u -> t.title.startsWith(u, ignoreCase = true) && TomorrowPlan.DELIVER.containsMatchIn(t.title.lowercase()) } }
+        // A CAT the class announced with a date (an accepted ASSESSMENT change, "Cosc 464 cat 2nd dec") is due then, even
+        // when its task was written before the date was known.
+        val catDates = ctx.changes.filter { it.kind == ScheduleChange.Kind.ASSESSMENT.name && it.status == com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED }
+            .mapNotNull { c -> runCatching { java.time.LocalDate.parse(c.date) }.getOrNull()?.takeIf { !it.isBefore(ctx.now.toLocalDate()) }?.let { c.unit.uppercase() to it } }
+            .groupBy({ it.first }, { it.second }).mapValues { (_, d) -> d.min() }
+        val dated = coursework.map { cw -> if (cw.due == null && TomorrowPlan.DELIVER.containsMatchIn(cw.title.lowercase())) catDates[cw.unit.uppercase()]?.let { cw.copy(due = it.atTime(8, 0)) } ?: cw else cw }
+        val deliveredWork = dated.filterNot { cw -> deliveries[cw.unit.uppercase()]?.let { at -> cw.due == null || !cw.due.toLocalDate().isAfter(at.toLocalDate().plusDays(3)) } == true }
         val armed = DayPins.reminderIds(context, now.toLocalDate())
         val made = DayPins.made(context)
         val timed = com.jarvis.app.ui.TaskTimes.commitments(ctx.tasks, CheckIns.dueTasks(context), now) { CourseworkBook.isCoursework(it) }
         // Her own rings are not things in his day: the plan holds what they ring for (2026-11-17, four copies of one task).
-        val commitments = (com.jarvis.app.ui.Headlines.upcoming(ctx) + timed.filterNot { com.jarvis.app.ui.Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) }).filterNot { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && (it.key in armed || DayPins.isSkyeRing(it, made)) }
+        val commitments = (com.jarvis.app.ui.Headlines.upcoming(ctx) + extra + timed.filterNot { com.jarvis.app.ui.Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) }).filterNot { it.kind == com.jarvis.app.ui.Commitment.Kind.REMINDER && (it.key in armed || DayPins.isSkyeRing(it, made)) }
         // Work stops at wind-down, never at a late bedtime (2026-11-17: his stored 02:30 had work placed at 23:30 and 00:30).
         val windDown =
             ctx.routineToday.firstOrNull { it.key == "wind_down" && it.start.toLocalDate() == now.toLocalDate() }?.start?.toLocalTime()
                 ?: com.jarvis.app.sensors.RoutinePlanner.windDown(ctx.routine, ctx.bedtime)
-        return OneDay.of(
-            commitments, ctx.tasks, ctx.coursework, now,
-            DayPlan.dayEnd(now, windDown, ctx.bedtime),
-            settled = notToday(context, now.toLocalDate()),
-            asked = asked(context),
-            pins = DayPins.slots(context, now),
-            lessons = lessons(context, now.toLocalDate()),
-        )
+        val day =
+            OneDay.of(
+                commitments, deliveredTasks, deliveredWork, now,
+                DayPlan.dayEnd(now, windDown, ctx.bedtime),
+                settled = notToday(context, now.toLocalDate()),
+                asked = asked(context),
+                pins = DayPins.slots(context, now),
+                lessons = lessons(context, now.toLocalDate()),
+            )
+        if (deliveries.isEmpty()) return day
+        return day.copy(plan = day.plan.copy(entries = day.plan.entries.filterNot { e -> deliveries.any { (u, at) -> e.kind != DayPlan.Kind.CLASS && e.title.uppercase().contains(u) && e.start.isAfter(at) } }))
     }
 
     suspend fun tick(
@@ -163,49 +228,18 @@ object DayTick {
         val oneDay = build(context, ctx)
         val pins = DayPins.all(context, day)
         val nowMs = now.toInstant().toEpochMilli()
-        val dao = container.database.reminderDao()
+        // Each rule is its own function (2026-12-02): this tick was 11,634 code units, past what ART compiles, so it ran
+        // interpreted on every tick. Keep new rules in functions of their own.
+        handBackLateGym(container, context, ctx)
+        gymWhereHeIs(container, context, ctx)
+        clubIsGym(container, context, ctx)
+        gymOffFixed(container, context, ctx)
+        dropUnannouncedClassRings(container, context, ctx)
         // 1. Pin and ring every placed task; a slot that moved takes its ring with it.
-        for (e in oneDay.plan.entries.filter { it.placed }) {
-            val startMs = e.start.toInstant().toEpochMilli()
-            val old = pins[e.id]
-            if (old != null && old.start == startMs) {
-                // A pin from before 687 learns its words, so its ring is found once the Dell's copy replaces the row.
-                if (old.title == null) DayPins.put(context, day, e.id, old.copy(title = e.title))
-                continue
-            }
-            old?.reminderId?.let { rid -> dao.byId(rid)?.let { LocalReminders.remove(container, context, it) } }
-            // A ring already at this minute with these words (the Dell's copy of one she armed) is this slot's ring.
-            val existing = runCatching { SkyeRings.ringFor(DayPins.rings(dao.all()), SkyeRings.Slot(startMs, e.title)) }.getOrNull()
-            val rid =
-                existing?.id
-                    ?: if (e.alarm && startMs > nowMs + 5 * 60_000L) {
-                        runCatching { LocalReminders.add(container, context, e.title, e.start).id.also { DayPins.noteMade(context, e.title, startMs) } }.getOrNull()
-                    } else {
-                        null
-                    }
-            DayPins.put(context, day, e.id, DayPins.Pin(startMs, e.end.toInstant().toEpochMilli(), rid, e.title))
-            EventLog.record(container.database, EventType.RHYTHM_ADJUST, e.id, mapOf("placed" to e.start.toString(), "why" to e.why), outcome = "placed")
-            // Said once, in her words, where he can take it back ([SkyeLog]). Only a slot still ahead is news.
-            if (startMs > nowMs) {
-                EventLog.record(
-                    container.database, EventType.SKYE_ACTED, "plan:${e.id}",
-                    mapOf("line" to SkyeLog.planned(e.title, e.start, e.why, moved = old != null), "from" to SkyeLog.FROM_PLAN, "undo" to "plan:${e.id}"),
-                    outcome = "acted",
-                )
-            }
-        }
+        for (e in oneDay.plan.entries.filter { it.placed }) pinPlaced(container, context, day, e, pins[e.id], nowMs)
         // 2. Her rings that ring for nothing (a slot that moved after the Dell's copy took the row's place, a second
         // ring for one slot) come off the phone and the Dell. His own reminders are never touched.
-        runCatching {
-            // A pin ahead for something no longer in the plan (done, or never hers to place) is let go, and its ring with it.
-            val placedIds = oneDay.plan.entries.filter { it.placed }.map { it.id }.toSet()
-            val before = DayPins.all(context, day)
-            val pinnedTitles = ctx.tasks.filter { it.id in before.keys }.flatMap { listOf(it.title, SkyeRings.short(it.title)) }.toSet()
-            before.filter { (id, p) -> id !in placedIds && p.start > nowMs }.keys.forEach { DayPins.drop(context, day, it) }
-            val rows = dao.all()
-            val stray = SkyeRings.orphans(DayPins.rings(rows), DayPins.ringSlots(context, day), DayPins.made(context), pinnedTitles).map { it.id }.toSet()
-            rows.filter { it.id in stray }.forEach { LocalReminders.remove(container, context, it) }
-        }
+        runCatching { dropStrayRings(container, context, ctx, oneDay, nowMs) }
         // 2b. The day he is actually having (2026-11-19, [Adapt]): slots let pass at home, what he said he's doing, a short
         // night. Once a day: the work that can wait goes to tomorrow, an evening film is offered, one line with Undo.
         if (!inClass) runCatching { adapt(container, context, ctx, oneDay, pins) }
@@ -219,6 +253,190 @@ object DayTick {
         markAsked(context, a.id)
         InterventionNotifier.show(context, intervention(a, now))
         EventLog.record(container.database, EventType.INTERVENTION_STATE, a.id, mapOf("entry" to a.entryId, "cost" to a.repercussion, "policy" to verdict.reason), outcome = "asked")
+    }
+
+    /**
+     * 0. A gym he took that got pushed past his usual time (a class took its slot) is handed back, ring and all, so it
+     * is offered again at a time he goes, today or another day (2026-11-25: gym landed at 21:00).
+     */
+    private suspend fun handBackLateGym(container: AppContainer, context: Context, ctx: JarvisContext) {
+        val now = ctx.now
+        val day = now.toLocalDate()
+        val nowMs = now.toInstant().toEpochMilli()
+        runCatching {
+            val latest = GymPatternBook.read(context)?.latestStart() ?: java.time.LocalTime.of(20, 0)
+            val late = DayOptimizer.picks(context, day).filter { !HandMoved.gymToday(context, day) && it.kind == "gym" && java.time.Instant.ofEpochMilli(it.startMs).atZone(now.zone).toLocalTime().isAfter(latest) && it.startMs > nowMs }
+            if (late.isNotEmpty()) {
+                val rows = container.database.reminderDao().all()
+                for (p in late) {
+                    rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.forEach { LocalReminders.remove(container, context, it) }
+                    DayOptimizer.untake(context, day, p.id)
+                    DayOptimizer.decline(context, p.id, day)
+                }
+            }
+        }
+    }
+
+    /**
+     * 00. At the gym now (2026-12-02, Brian: "if i randomly want to go to the gym, it should change with it"): the day's gym is
+     * now, taken or moved to the time he arrived, so the checklist is there while he trains.
+     */
+    private suspend fun gymWhereHeIs(container: AppContainer, context: Context, ctx: JarvisContext) {
+        if (!PlaceCapabilities.samePlace(ctx.place, "GYM")) return
+        val now = ctx.now
+        val day = now.toLocalDate()
+        val nowMs = now.toInstant().toEpochMilli()
+        runCatching {
+            val picks = DayOptimizer.picks(context, day).filter { it.kind == "gym" }
+            val covering = picks.any { it.startMs <= nowMs + 15 * 60_000L && it.endMs >= nowMs }
+            if (!covering) {
+                val start = now.withSecond(0).withNano(0).let { it.withMinute(it.minute / 5 * 5) }
+                val minutes = gymMinutes(container, nowMs, ctx.routine.gymMinutes)
+                val old = picks.firstOrNull()
+                if (old != null) TakenMoves.move(container, context, day, DayOptimizer.keyOf(old), start)
+                else DayOptimizer.take(context, DayOptimizer.Suggestion("gym:Here:$day", "gym", "Gym", "GYM", start, start.plusMinutes(minutes), "you're at the gym", 1.0))
+                HandMoved.mark(context, day, "pick:gym:gym")
+                EventLog.record(container.database, EventType.RHYTHM_ADJUST, "gym:$day", mapOf("at" to start.toLocalTime().toString(), "why" to "at the gym"), outcome = "moved")
+            }
+        }
+    }
+
+    /**
+     * 0. A club session at the gym is his gym session (2026-12-02, Brian: "chuka university boxing club is meeting at the
+     * gym, that still counts as going to the gym, so give it the checklist and make it move"): taken onto the day at the
+     * club's time, so it carries the workout and moves like any gym, unless he already has one or said no to it today.
+     */
+    private suspend fun clubIsGym(container: AppContainer, context: Context, ctx: JarvisContext) {
+        val now = ctx.now
+        val day = now.toLocalDate()
+        val nowMs = now.toInstant().toEpochMilli()
+        runCatching {
+            val decided = DayOptimizer.decided(context, day)
+            if (DayOptimizer.picks(context, day).none { it.kind == "gym" } && "gym:Club:$day" !in decided) {
+                ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now)
+                    .firstOrNull { GYM_EVENT.containsMatchIn(it.code) && it.start.isAfter(now) }
+                    ?.let { e ->
+                        val end = e.start.plusMinutes(gymMinutes(container, nowMs, ctx.routine.gymMinutes))
+                        DayOptimizer.take(context, DayOptimizer.Suggestion("gym:Club:$day", "gym", "Gym", "GYM", e.start, end, "with ${e.code}", 1.0))
+                        HandMoved.mark(context, day, "pick:gym:gym")
+                        EventLog.record(container.database, EventType.RHYTHM_ADJUST, "gym:$day", mapOf("with" to e.code, "at" to e.start.toLocalTime().toString()), outcome = "taken")
+                    }
+            }
+        }
+    }
+
+    /**
+     * 0a. A gym he took that something fixed now lands on (2026-12-02, Brian: "how am I supposed to go to the gym for 30 mins
+     * then go and see my supervisor"): moved to the first stretch after it that fits the whole session and the way back,
+     * ring and all, unless he placed it there himself.
+     */
+    private suspend fun gymOffFixed(container: AppContainer, context: Context, ctx: JarvisContext) {
+        val now = ctx.now
+        val day = now.toLocalDate()
+        val nowMs = now.toInstant().toEpochMilli()
+        runCatching {
+            val rows = container.database.reminderDao().all()
+            val classes = ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now).filter { !it.optional && !GYM_EVENT.containsMatchIn(it.code) }.map { it.start.toInstant().toEpochMilli() to it.end.toInstant().toEpochMilli() }
+            // The way there and back, from his own trips home to the gym (2026-12-02: "walking there is like 15 min"), not a fixed half hour.
+            val walk = runCatching { TravelTimeEstimator.estimate(container.database.travelDao().recent(), "HOME", "GYM", now).minutes.toLong() * 60_000L }.getOrDefault(GYM_ROOM_MS)
+            val latest = day.atTime(GymPatternBook.read(context)?.latestStart() ?: java.time.LocalTime.of(20, 0)).atZone(now.zone).toInstant().toEpochMilli()
+            for (p in DayOptimizer.picks(context, day).filter { it.kind == "gym" && it.startMs > nowMs && !HandMoved.gymToday(context, day) }) {
+                val own = rows.filter { DayOptimizer.pickFor(listOf(p), it) != null }.map { it.id }.toSet()
+                val fixed = classes + rows.filter { it.id !in own && it.fireAt in p.startMs - GYM_ROOM_MS..(p.endMs + 6 * 3_600_000L) }.map { it.fireAt to it.fireAt + (if (MEETING.containsMatchIn(it.title)) MEETING_MS else 15 * 60_000L) }
+                val start = gymSlot(fixed, p.startMs, p.endMs, walk, nowMs, latest) ?: continue
+                if (start == p.startMs) continue
+                val at = java.time.Instant.ofEpochMilli(start).atZone(now.zone)
+                if (TakenMoves.move(container, context, day, DayOptimizer.keyOf(p), at)) {
+                    EventLog.record(container.database, EventType.RHYTHM_ADJUST, "move:${DayOptimizer.keyOf(p)}", mapOf("to" to at.toLocalTime().toString(), "why" to "clashed with something fixed"), outcome = "moved")
+                }
+            }
+        }
+    }
+
+    /**
+     * Where a gym from [startMs] to [endMs] can go with [walk] each way around the [fixed] stretches: where it is when that
+     * is clear, else the first quarter hour after a fixed thing ends (plus [GYM_ROOM_MS]) that fits whole by [latestMs];
+     * null when nothing does.
+     */
+    fun gymSlot(fixed: List<Pair<Long, Long>>, startMs: Long, endMs: Long, walk: Long, nowMs: Long, latestMs: Long): Long? {
+        fun clear(s: Long, e: Long) = fixed.none { (fs, fe) -> fs < e + walk && fe + walk > s }
+        if (clear(startMs, endMs)) return startMs
+        val length = endMs - startMs
+        return fixed.map { it.second + GYM_ROOM_MS }.filter { it > nowMs }.sorted()
+            .map { (it + 15 * 60_000L - 1) / (15 * 60_000L) * (15 * 60_000L) }
+            .firstOrNull { s -> s <= latestMs && clear(s, s + length) }
+    }
+
+    /**
+     * 0b. The Dell rings his old fixed timetable; on the phone a class is on only when the group announces it (his rule
+     * since 2026-10-30). A Dell class ring today for a unit not announced for today is taken down (2026-11-25: "COSC 435
+     * at 13:00" and "COSC 464 at 16:00" rang for classes nobody announced; Brian: "lets do it").
+     */
+    private suspend fun dropUnannouncedClassRings(container: AppContainer, context: Context, ctx: JarvisContext) {
+        val now = ctx.now
+        val day = now.toLocalDate()
+        val nowMs = now.toInstant().toEpochMilli()
+        runCatching {
+            val announced = ScheduleEngine.today(ClassChanges.apply(ctx.slots, day, ctx.changes), now).map { it.code.uppercase() }.toSet()
+            val units = (container.database.academicDao().slots().map { it.courseCode.uppercase() } + ctx.slots.map { it.courseCode.uppercase() }).toSet()
+            container.database.reminderDao().all().filter { r ->
+                r.id.startsWith("class_start:") && r.fireAt > nowMs &&
+                    java.time.Instant.ofEpochMilli(r.fireAt).atZone(now.zone).toLocalDate() == day &&
+                    units.firstOrNull { u -> r.title.uppercase().startsWith(u) }?.let { u -> u !in announced } == true
+            }.forEach { LocalReminders.remove(container, context, it) }
+        }
+    }
+
+    /** 1. One placed slot pinned and rung; a slot that moved takes its ring with it. */
+    private suspend fun pinPlaced(container: AppContainer, context: Context, day: LocalDate, e: DayPlan.Entry, old: DayPins.Pin?, nowMs: Long) {
+        val dao = container.database.reminderDao()
+        val startMs = e.start.toInstant().toEpochMilli()
+        if (old != null && old.start == startMs) {
+            // A pin from before 687 learns its words, so its ring is found once the Dell's copy replaces the row.
+            if (old.title == null) DayPins.put(context, day, e.id, old.copy(title = e.title))
+            // A pin left with no ring (placed too close to its start to arm one) gets it while the slot is still ahead.
+            if (old.reminderId == null && e.alarm && startMs > nowMs + 60_000L) {
+                val rid = runCatching { LocalReminders.add(container, context, e.title, e.start).id.also { DayPins.noteMade(context, e.title, startMs) } }.getOrNull()
+                if (rid != null) DayPins.put(context, day, e.id, old.copy(reminderId = rid, title = e.title))
+            }
+            return
+        }
+        old?.reminderId?.let { rid -> dao.byId(rid)?.let { LocalReminders.remove(container, context, it) } }
+        // A ring already at this minute with these words (the Dell's copy of one she armed) is this slot's ring.
+        val existing = runCatching { SkyeRings.ringFor(DayPins.rings(dao.all()), SkyeRings.Slot(startMs, e.title)) }.getOrNull()
+        val rid =
+            existing?.id
+                // A slot placed to start right now rings in a minute, not never (2026-11-24: "I don't get reminders anymore
+                // for tasks" — the plan put his coursework at the next quarter hour, within the old 5-minute cut, so it
+                // was pinned with no ring and never armed again).
+                ?: if (e.alarm && e.end.toInstant().toEpochMilli() > nowMs + 10 * 60_000L) {
+                    // Armed at the slot's own minute (the stray-ring sweep matches rings by it); a minute just passed rings at once.
+                    runCatching { LocalReminders.add(container, context, e.title, e.start).id.also { DayPins.noteMade(context, e.title, startMs) } }.getOrNull()
+                } else {
+                    null
+                }
+        DayPins.put(context, day, e.id, DayPins.Pin(startMs, e.end.toInstant().toEpochMilli(), rid, e.title))
+        EventLog.record(container.database, EventType.RHYTHM_ADJUST, e.id, mapOf("placed" to e.start.toString(), "why" to e.why), outcome = "placed")
+        // Said once, in her words, where he can take it back ([SkyeLog]). Only a slot still ahead is news.
+        if (startMs > nowMs) {
+            EventLog.record(
+                container.database, EventType.SKYE_ACTED, "plan:${e.id}",
+                mapOf("line" to SkyeLog.planned(e.title, e.start, e.why, moved = old != null), "from" to SkyeLog.FROM_PLAN, "undo" to "plan:${e.id}"),
+                outcome = "acted",
+            )
+        }
+    }
+
+    /** 2. A pin ahead for something no longer in the plan is let go, and its ring with it; rings for nothing come off. */
+    private suspend fun dropStrayRings(container: AppContainer, context: Context, ctx: JarvisContext, oneDay: OneDay, nowMs: Long) {
+        val day = ctx.now.toLocalDate()
+        val placedIds = oneDay.plan.entries.filter { it.placed }.map { it.id }.toSet()
+        val before = DayPins.all(context, day)
+        val pinnedTitles = ctx.tasks.filter { it.id in before.keys }.flatMap { listOf(it.title, SkyeRings.short(it.title)) }.toSet()
+        before.filter { (id, p) -> id !in placedIds && p.start > nowMs }.keys.forEach { DayPins.drop(context, day, it) }
+        val rows = container.database.reminderDao().all()
+        val stray = SkyeRings.orphans(DayPins.rings(rows), DayPins.ringSlots(context, day), DayPins.made(context), pinnedTitles).map { it.id }.toSet()
+        rows.filter { it.id in stray }.forEach { LocalReminders.remove(container, context, it) }
     }
 
     private const val ADAPTED = "skye_adapted"

@@ -1,0 +1,29 @@
+Main: 18/46 literal items on screen (4 icon paths not text)
+  missing Main-08 TASKS 2 of 6
+  missing Main-13 SKYE · MIDDAY · NEXT 17:00
+  missing Main-23 Go to “They GRADUATED with impact”
+  missing Main-24 Go to “Join us this fellowship”
+  missing Main-27 Undo
+  missing Main-33 UP NEXT
+  missing Main-39 At this pace, money runs out Saturday
+  missing Main-40 CAP AT 210/DAY
+  missing Main-42 COSC 435 · BSL303
+  missing Main-43 Clash solved
+  missing Main-44 Daily cap on: KSh 210
+  missing Main-45 From M-Pesa · 1,760 of 2,600 spent
+  missing Main-47 Gym · Upper A · 1 of 6 done
+  missing Main-48 I’m still learning your week — day 3 of 7. Clashes and deadlines already work.
+  missing Main-51 Location: at your hostel since 11:40
+  missing Main-57 Next money comes in · loan repays itself
+  missing Main-59 P4 deep brain is off. Last ran at 06:10. Skye still works on the phone.
+  missing Main-62 Rain on the walk — take an umbrella. Gym after class.
+  missing Main-63 SKYE IS LEARNING
+  missing Main-64 SKYE · MONEY HEADS-UP · 2 OF 2
+  missing Main-67 Skye is learning, day 3 of 7
+  missing Main-68 Skye warns you when today passes 210.
+  missing Main-70 Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent
+  missing Main-72 YOUR BODY
+  missing Main-74 YOUR MONEY
+  missing Main-75 You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan.
+  missing Main-76 Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks.
+  missing Main-77 You’re clear. Rain on the walk — take an umbrella.

@@ -71,4 +71,16 @@ class BarPlanTest {
         assertEquals(listOf("alarm", "reminder"), read.map { it.kind })
         assertNull(BarPlan.vouch("set two alarms at 6 and at 7", listOf(BarPlan.Act("alarm", "Wake up", "06:00"))))
     }
+
+    @Test
+    fun `the 24 Nov bench misses, read the way he meant`() {
+        // "pray at 9" on a line that says tonight is 21:00.
+        val night = BarPlan.vouch("call mum at 8 tonight and remind me to pray at 9", listOf(BarPlan.Act("reminder", "Call mum", "20:00"), BarPlan.Act("reminder", "Pray", "09:00")))!!
+        assertEquals(listOf(LocalTime.of(20, 0), LocalTime.of(21, 0)), night.map { it.time })
+        // Without an evening word the morning reading stands.
+        assertEquals(LocalTime.of(9, 0), BarPlan.vouch("remind me to pray at 9", listOf(BarPlan.Act("reminder", "Pray", "09:00")))!!.single().time)
+        // A reminder tied to an event, with no clock, is a task.
+        val paid = BarPlan.vouch("dont let me forget to buy airtime when I get paid", listOf(BarPlan.Act("reminder", "Buy airtime when paid")))!!
+        assertEquals("task", paid.single().kind)
+    }
 }

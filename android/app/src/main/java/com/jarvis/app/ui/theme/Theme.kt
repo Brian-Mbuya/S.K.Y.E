@@ -35,50 +35,38 @@ import com.jarvis.app.R
  * halls.
  */
 object JarvisColors {
-    val Accent = Color(0xFFFF7A1A)
-    val AccentHot = Color(0xFFFFA24D)
-    val AccentDeep = Color(0xFFB34700)
-    val OnAccent = Color(0xFF1A0C02)
-    val Glow = Color(0x40FF7A1A)
+    // The final design's colours (2026-11-21): light white + blue, dark black + orange, as he picks.
+    val Accent: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.accent
+    val AccentHot: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.skye
+    val AccentDeep: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.accentText
+    val OnAccent: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.onAccent
+    val Glow: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.tick
 
-    val Background = Color(0xFF070605)
-    val Surface = Color(0xFF0F0C0A)
-    val Surface2 = Color(0xFF16120F)
-    val Surface3 = Color(0xFF1F1915)
+    val Background: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.bg
+    val Surface: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.panel
+    val Surface2: Color get() = if (com.jarvis.app.ui.skye.SkyePrefs.palette.dark) Color(0xFF121418) else Color.White
+    val Surface3: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sel
 
-    val Hairline = Color(0xFF3A2C22)
-    val HairlineSoft = Color(0xFF2B211A)
+    val Hairline: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
+    val HairlineSoft: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
 
-    val Text = Color(0xFFF5EEE7)
-    val TextMuted = Color(0xFFABA197)
-    val TextFaint = Color(0xFF8A8076)
+    val Text: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.text
+    val TextMuted: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sub
+    val TextFaint: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sub
 
-    val Ok = Color(0xFF35E0D0)
-    val Warn = Color(0xFFFFC04D)
-    val Danger = Color(0xFFFF4530)
+    val Ok: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.good
+    val Warn: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.skyeText
+    val Danger: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.warn
 }
 
 /**
- * Type, the canvas's three families (roadmap M2, 2026-10-22; was Chakra Petch + Share Tech Mono): Barlow for
- * everything he reads, JetBrains Mono for times, labels and data (wide tracking for labels only, never sentences),
- * Michroma for page titles, course codes and hero numbers. All SIL Open Font License faces, bundled (licences under
- * `assets/licenses`), so the look holds offline and never depends on the phone's own font.
+ * Type, the final design's two families (2026-11-21): Chakra Petch for everything he reads and for titles, JetBrains
+ * Mono for times, labels and sums. Both SIL Open Font License, bundled (licences under `assets/licenses`).
  */
 object JarvisType {
-    val Words: FontFamily =
-        FontFamily(
-            Font(R.font.barlow_regular, FontWeight.Normal),
-            Font(R.font.barlow_medium, FontWeight.Medium),
-            Font(R.font.barlow_semibold, FontWeight.SemiBold),
-            Font(R.font.barlow_bold, FontWeight.Bold),
-        )
-    val Data: FontFamily =
-        FontFamily(
-            Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-            Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
-            Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
-        )
-    val Display: FontFamily = FontFamily(Font(R.font.michroma_regular, FontWeight.Normal))
+    val Words: FontFamily get() = com.jarvis.app.ui.skye.SkyeType.Chakra
+    val Data: FontFamily get() = com.jarvis.app.ui.skye.SkyeType.Mono
+    val Display: FontFamily get() = com.jarvis.app.ui.skye.SkyeType.Chakra
 }
 
 
@@ -125,8 +113,9 @@ fun Modifier.dotMatrix(color: Color = Color(0x12FF7A1A), step: Dp = 14.dp, radiu
         onDrawBehind { drawPoints(points, PointMode.Points, color, strokeWidth = width, cap = StrokeCap.Round) }
     }
 
-private val DarkScheme =
-    darkColorScheme(
+/** Material's colours from the look in use: its dialogs and sheets match the final design. */
+private fun scheme(): androidx.compose.material3.ColorScheme =
+    (if (com.jarvis.app.ui.skye.SkyePrefs.dark) darkColorScheme() else androidx.compose.material3.lightColorScheme()).copy(
         primary = JarvisColors.Accent,
         onPrimary = JarvisColors.OnAccent,
         primaryContainer = JarvisColors.AccentDeep,
@@ -180,5 +169,7 @@ private val JarvisTypography: Typography =
 
 @Composable
 fun JarvisTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = DarkScheme, typography = JarvisTypography, content = content)
+    com.jarvis.app.ui.skye.SkyePrefs.load(androidx.compose.ui.platform.LocalContext.current)
+    com.jarvis.app.ui.skye.SkyePrefs.systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    MaterialTheme(colorScheme = scheme(), typography = JarvisTypography, content = content)
 }

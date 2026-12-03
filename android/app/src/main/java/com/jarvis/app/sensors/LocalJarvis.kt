@@ -457,8 +457,11 @@ object LocalJarvis {
     private fun chargeHeld(same: List<DecisionRow>, s: Situation, nowMs: Long): String? {
         val last = same.filter { it.spoke }.maxByOrNull { it.at } ?: return null
         if (last.response != "dismissed" || nowMs - last.at >= CHARGE_HOLD_MS) return null
+        // Twice "not now" in six hours holds it even at a socket (2026-12-01: ten charge nags in one day at home, 4-20 %,
+        // most dismissed, every reward negative since October): only a lower band brings it back.
+        val dismissedLately = same.count { it.response == "dismissed" && nowMs - it.at < 6 * 60 * 60_000L }
         val place = s.place?.uppercase()
-        if (place != null && place in s.knownSockets.map { it.uppercase() }) return null
+        if (dismissedLately < 2 && place != null && place in s.knownSockets.map { it.uppercase() }) return null
         val then = Regex("""^(\d{1,3})%""").find(last.reasons.trim())?.groupValues?.get(1)?.toIntOrNull() ?: return null
         val pct = s.battery?.pct ?: return null
         fun band(p: Int) = when {

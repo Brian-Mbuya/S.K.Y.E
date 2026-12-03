@@ -148,6 +148,7 @@ object SelfHealing {
             updateCheckedAt = runCatching { container.updates.state.value.report?.lastCheckMillis ?: container.updates.lastOkAt }.getOrNull(),
             watchDialledAt = container.watch.dialledAt,
             overTailnet = runCatching { tailnet(container.settings.baseUrl.first()) }.getOrDefault(false),
+            linked = com.jarvis.app.settings.ServerLink.linked(context),
             internetUp = network(context)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
             vpnUp = network(context)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN),
             unreadable = unreadable,

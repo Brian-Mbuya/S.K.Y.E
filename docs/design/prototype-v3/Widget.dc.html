@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye widget on another launcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Inter:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.wall}}; color: {{T.text}}; font-family: 'Inter', sans-serif; display: flex; flex-direction: column; padding: 60px 20px 28px; box-sizing: border-box; gap: 28px;">
+
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 0 6px; color: {{T.wallText}};">
+<span style="font-size: 52px; font-weight: 400; line-height: 1;">12:26</span>
+<span style="font-size: 15px;">Thursday, 19 November</span>
+</div>
+
+<a href="{{L.home}}" aria-label="Open Skye" style="text-decoration: none; color: inherit; {{S.edge}}"><div style="display: flex; flex-direction: column; gap: 12px; padding: 14px; font-family: 'Chakra Petch', sans-serif; {{S.fill}}">
+<div style="display: flex; align-items: center; gap: 14px;">
+<svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true" style="flex-shrink: 0;">
+<circle cx="42" cy="42" r="34" fill="none" stroke="{{T.track}}" stroke-width="3" stroke-dasharray="66 999" transform="rotate(-86 42 42)"></circle>
+<circle cx="42" cy="42" r="34" fill="none" stroke="{{T.track}}" stroke-width="3" stroke-dasharray="66 999" transform="rotate(34 42 42)"></circle>
+<circle cx="42" cy="42" r="34" fill="none" stroke="{{T.track}}" stroke-width="3" stroke-dasharray="66 999" transform="rotate(154 42 42)"></circle>
+<circle cx="42" cy="42" r="34" fill="none" stroke="{{T.c1}}" stroke-width="3" stroke-dasharray="22 999" transform="rotate(-86 42 42)"></circle>
+<circle cx="42" cy="42" r="34" fill="none" stroke="{{T.c2}}" stroke-width="3" stroke-dasharray="53.5 999" transform="rotate(34 42 42)"></circle>
+<circle cx="42" cy="42" r="34" fill="none" stroke="{{T.c3}}" stroke-width="3" stroke-dasharray="42 999" transform="rotate(154 42 42)"></circle>
+<rect x="38" y="38" width="8" height="8" fill="{{T.skye}}" transform="rotate(45 42 42)"></rect>
+</svg>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.skyeText}};">SKYE · YOUR DAY</span>
+<span style="font-size: 20px; font-weight: 600;">Free for 33 min</span>
+<span style="font-size: 13px; color: {{T.sub}};">COSC 435 at 13:00 · BSL303</span>
+<span style="font-size: 13px; color: {{T.sub}};">KSh 210 safe to spend today</span>
+</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid {{T.edge}};">
+<span style="width: 6px; height: 6px; background: {{T.skye}}; transform: rotate(45deg);"></span>
+<span style="flex: 1; font-size: 14px; font-weight: 600;">Two events clash at 19:00</span>
+<span style="height: 34px; padding: 0 14px; display: flex; align-items: center; font-size: 13px; font-weight: 700; {{S.skyeBtn}}">PICK</span>
+</div>
+</div></a>
+
+<div style="flex: 1;"></div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 22px; justify-items: center;">
+<sc-for list="{{apps}}" as="a" hint-placeholder-count="8"><span style="display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: {{T.wallText}};"><span style="{{S.appIcon}}">{{a.g}}</span>{{a.n}}</span></sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; padding: 10px 0; border-radius: 28px; background: {{T.dock}};">
+<sc-for list="{{dock}}" as="a" hint-placeholder-count="4"><span aria-label="{{a.n}}" style="{{S.appIcon}}">{{a.g}}</span></sc-for>
+</div>
+<span style="text-align: center; font-size: 12px; color: {{T.wallText}}; opacity: 0.8;">Your own launcher stays. Skye lives in one widget.</span>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const dark = (this.props.theme ?? 'light') === 'dark';
+const T = dark
+? { wall: 'linear-gradient(170deg, #1B1F28 0%, #0B0D11 100%)', wallText: '#E8EBF0', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(10,11,14,0.94)', track: '#23262C', skye: '#FF6A13', skyeText: '#FF8A3D', onSkye: '#0B0B0D', c1: '#E9EDF2', c2: '#FF6A13', c3: '#FFB26B', dock: 'rgba(255,255,255,0.08)', icon: '#2A2F38', iconText: '#E8EBF0' }
+: { wall: 'linear-gradient(170deg, #CFE0FA 0%, #EEF2F8 100%)', wallText: '#14243A', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', track: '#DCE4F0', skye: '#FF6A13', skyeText: '#A54200', onSkye: '#0E1B2C', c1: '#1F5EFF', c2: '#FF6A13', c3: '#253B66', dock: 'rgba(255,255,255,0.55)', icon: '#FFFFFF', iconText: '#14243A' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'display: block; padding: 1px; background: ' + T.edge + '; ' + cut(14),
+fill: 'background: ' + T.panel + '; ' + cut(14),
+skyeBtn: 'background: ' + T.skye + '; color: ' + T.onSkye + '; ' + cut(7),
+appIcon: 'width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 500; background: ' + T.icon + '; color: ' + T.iconText + ';'
+};
+const mk = (n) => ({ n: n, g: n.slice(0, 1) });
+return {
+T: T, S: S,
+L: { home: dark ? 'HomeDark.dc.html' : 'Main.dc.html' },
+apps: ['Calendar', 'Clock', 'Gallery', 'Maps', 'Notes', 'Music', 'Wallet', 'Settings'].map(mk),
+dock: ['Phone', 'Messages', 'Camera', 'Browser'].map(mk)
+};
+}
+}
+</script>
+</body>
+</html>

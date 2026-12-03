@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye body</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" right="HOME" right-href="{{L.home}}" apps-href="{{L.drawer}}" page="{{pageNo}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 40px; right: 40px; top: 40px; bottom: 58px; display: flex; flex-direction: column; gap: 14px;">
+
+<div style="display: flex; justify-content: space-between; align-items: flex-end;">
+<span style="font-size: 28px; font-weight: 600; letter-spacing: 0.04em;">BODY</span>
+<a href="{{L.settings}}" aria-label="{{watchAria}}" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; text-decoration: none; color: {{T.text}}; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.06em; {{S.chip}}">
+<svg width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 1h6M4 17h6"></path><rect x="1.5" y="3.5" width="11" height="11" rx="2"></rect></svg>
+<span style="{{watchDot}}"></span><span>{{watchLabel}}</span>
+</a>
+</div>
+
+<sc-if value="{{off}}" hint-placeholder-val="{{false}}">
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; {{S.fill}}">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.skyeText}};">BODY IS OFF</span>
+<span style="font-size: 20px; font-weight: 600; line-height: 1.25;">Let Skye see your steps and sleep</span>
+<span style="font-size: 14px; line-height: 1.5; color: {{T.sub}};">Works with your phone alone, or any watch through Health Connect.</span>
+<a href="{{L.settings}}" style="height: 48px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 15px; font-weight: 700; letter-spacing: 0.06em; {{S.primary}}">CONNECT HEALTH CONNECT</a>
+</div></div>
+</sc-if>
+
+<sc-if value="{{on}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 14px;">
+
+<span style="font-size: 17px; font-weight: 600;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; font-weight: 400; color: {{T.skyeText}}; margin-right: 8px;">SKYE</span>Rested, but slept late.</span>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="4">
+<button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="padding: 0; border: 0; cursor: pointer; text-align: left; font-family: 'Chakra Petch', sans-serif; color: {{T.text}}; {{t.edge}}"><span style="display: flex; flex-direction: column; gap: 6px; height: 100%; box-sizing: border-box; padding: 10px 10px 12px; {{S.fill}}">
+<span style="display: flex; justify-content: space-between; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}};"><span>{{t.label}}</span><span style="{{t.liveDot}}"></span></span>
+<span style="font-size: 21px; font-weight: 600; line-height: 1; white-space: nowrap;">{{t.value}}<span style="font-size: 12px; font-weight: 400; color: {{T.sub}}; margin-left: 3px;">{{t.unit}}</span></span>
+<span style="position: relative; height: 4px; background: {{T.track}};"><span style="{{t.bar}}"></span></span>
+<span style="font-size: 12px; color: {{T.sub}};">{{t.note}}</span>
+</span></button>
+</sc-for>
+<sc-if value="{{noWatch}}" hint-placeholder-val="{{false}}"><a href="{{L.settings}}" style="display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px; text-decoration: none; color: {{T.accentText}}; border: 1px dashed {{T.edge}};"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em; color: {{T.sub}};">HEART</span><span style="font-size: 14px; font-weight: 600;">+ Add a watch</span></a></sc-if>
+</div>
+
+<sc-if value="{{showChart}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 0 2px;">
+<span style="display: flex; justify-content: space-between; font-size: 14px;"><span>{{chart.title}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{T.sub}};">{{chart.side}}</span></span>
+<sc-if value="{{chart.isNight}}" hint-placeholder-val="{{true}}">
+<span style="position: relative; height: 18px; background: {{T.track}};">
+<span style="position: absolute; left: 38.1%; width: 60.3%; top: 0; bottom: 0; background: {{T.sleep}};"></span>
+<span style="position: absolute; left: 22.2%; top: -4px; bottom: -4px; width: 2px; background: {{T.skye}};"></span>
+</span>
+<span style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: {{T.sub}};"><span>22:00</span><span style="color: {{T.skyeText}};">▲ usual 00:40</span><span>10:00</span></span>
+<span style="font-size: 13px; color: {{T.sub}};">Phone until 02:20</span>
+</sc-if>
+<sc-if value="{{chart.isBars}}" hint-placeholder-val="{{false}}">
+<sc-if value="{{chart.barsTitle}}" hint-placeholder-val="{{true}}"><span style="display: flex; justify-content: space-between; margin-top: 10px; font-size: 14px;"><span>Last 7 nights</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{T.sub}};">{{chart.barsTitle}}</span></span></sc-if>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; height: 80px;">
+<sc-for list="{{chart.bars}}" as="b" hint-placeholder-count="7">
+<span style="display: flex; flex-direction: column; gap: 4px;"><span style="flex: 1; display: flex; align-items: flex-end;"><span style="{{b.bar}}"></span></span><span style="text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: {{b.labColor}};">{{b.label}}</span></span>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{chart.isHeart}}" hint-placeholder-val="{{false}}">
+<svg viewBox="0 0 300 80" width="100%" height="80" preserveAspectRatio="none" aria-label="Heart rate today, 52 to 128 bpm" style="display: block;">
+<line x1="0" y1="62" x2="300" y2="62" stroke="{{T.track}}" stroke-width="1" stroke-dasharray="3 4"></line>
+<polyline points="{{chart.line}}" fill="none" stroke="{{T.heart}}" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+<circle cx="300" cy="{{chart.lastY}}" r="3.5" fill="{{T.heart}}"></circle>
+</svg>
+<span style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: {{T.sub}};"><span>00:00</span><span>- - resting 58</span><span>NOW</span></span>
+</sc-if>
+</div>
+</sc-if>
+
+
+
+<div style="{{S.edge}}"><div style="display: flex; flex-direction: column; {{S.fill}}">
+<button onClick="{{toggleGym}}" aria-expanded="{{gymOpen}}" style="min-height: 58px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; background: transparent; cursor: pointer; text-align: left; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<span style="width: 8px; height: 8px; background: {{T.skye}};"></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px;"><span style="font-size: 16px; font-weight: 600;">Gym · Upper A · 16:45</span><span style="font-size: 13px; color: {{T.sub}};">{{doneLabel}}</span></span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{T.sub}};">{{chev}}</span>
+</button>
+<sc-if value="{{nudgeOn}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 10px 34px;">
+<span style="flex: 1; font-size: 14px; color: {{T.skyeText}};">{{nudge}}</span>
+<button onClick="{{nudgeAct}}" style="height: 36px; padding: 0 12px; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 13px; font-weight: 700; {{nudgeBtn}}">{{nudgeLabel}}</button>
+</div>
+</sc-if>
+<sc-if value="{{gymOpen}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; padding: 0 14px 8px;">
+<sc-for list="{{ex}}" as="e" hint-placeholder-count="6">
+<button onClick="{{e.toggle}}" aria-pressed="{{e.on}}" style="min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; border-top: 1px solid {{T.edge}}; background: transparent; cursor: pointer; text-align: left; font-family: 'Chakra Petch', sans-serif; font-size: 15px; color: {{T.text}};">
+<span style="{{e.box}}">{{e.mark}}</span><span style="flex: 1;">{{e.name}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.sub}};">{{e.reps}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div></div>
+</div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"access":{"editor":"enum","options":["on","off"],"default":"on"},"watch":{"editor":"enum","options":["linked","lost","none"],"default":"linked"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { tile: 'sleep', gym: false, done: [true, false, false, false, false, false], tip: true, moved: false }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const on = (this.props.access ?? 'on') === 'on';
+const watch = on ? (this.props.watch ?? 'linked') : 'none';
+const hasWatch = watch !== 'none';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(14,16,20,0.9)', accent: '#FF6A13', accentText: '#FF8A3D', onAccent: '#0B0B0D', skye: '#FF6A13', skyeText: '#FF8A3D', sleep: '#C9CFFF', steps: '#FFB26B', heart: '#FF5C7A', train: '#FF6A13', track: '#1E2126', ok: '#3DDC97', bad: '#FF6B6B' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accent: '#1F5EFF', accentText: '#1747C2', onAccent: '#FFFFFF', skye: '#FF6A13', skyeText: '#A54200', sleep: '#1F5EFF', steps: '#253B66', heart: '#D3164A', train: '#FF6A13', track: '#DCE4F0', ok: '#0E8A5F', bad: '#C62828' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'display: block; padding: 1px; background: ' + T.edge + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10),
+chip: 'background: ' + T.panel + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(8),
+primary: 'background: ' + T.accent + '; color: ' + T.onAccent + '; ' + cut(10),
+skyeBtn: 'background: ' + T.skye + '; color: ' + (dark ? '#0B0B0D' : '#0E1B2C') + '; ' + cut(8)
+};
+const sfx = dark ? 'Dark' : '';
+const L = { home: dark ? 'HomeDark.dc.html' : 'Main.dc.html', drawer: 'AppDrawer' + sfx + '.dc.html', settings: 'Settings' + sfx + '.dc.html' };
+const done = this.state.done;
+const nDone = done.filter(Boolean).length;
+const tileKey = !hasWatch && this.state.tile === 'heart' ? 'sleep' : this.state.tile;
+const bar = (pct, color) => 'position: absolute; left: 0; top: 0; bottom: 0; width: ' + Math.round(Math.min(1, pct) * 100) + '%; background: ' + color + ';';
+const defs = [
+{ k: 'sleep', label: 'SLEEP', value: '7h 11m', unit: '', note: hasWatch ? 'goal 8h' : 'estimate', pct: 7.18 / 8, color: T.sleep },
+{ k: 'steps', label: 'STEPS', value: '2,140', unit: '', note: 'goal 6,000', pct: 2140 / 6000, color: T.steps },
+hasWatch
+? { k: 'heart', label: 'HEART', value: watch === 'lost' ? '78' : '78', unit: 'bpm', note: watch === 'lost' ? '2h ago' : 'resting 58', pct: 78 / 180, color: T.heart, live: watch === 'linked' }
+: null
+].filter(Boolean);
+const tiles = defs.map(d => ({
+label: d.label, value: d.value, unit: d.unit, note: d.note, on: d.k === tileKey,
+pick: () => this.setState({ tile: d.k, gym: false }),
+edge: 'display: block; padding: ' + (d.k === tileKey ? '2px' : '1px') + '; background: ' + (d.k === tileKey ? d.color : T.edge) + '; ' + cut(10),
+bar: bar(d.pct, d.color),
+liveDot: d.live ? 'width: 8px; height: 8px; border-radius: 50%; background: ' + T.heart + '; box-shadow: 0 0 0 3px ' + (dark ? 'rgba(255,92,122,0.25)' : 'rgba(211,22,74,0.18)') + ';' : 'display: none;'
+}));
+const week = [['F', 7.33, 3900], ['S', 8.5, 5600], ['S', 7.17, 2700], ['M', 6.83, 5000], ['T', 6.5, 4200], ['W', 7.08, 3300], ['T', 7.18, 2140]];
+const hr = [62, 58, 56, 55, 57, 60, 74, 88, 96, 84, 92, 128, 110, 86, 80, 78];
+const line = hr.map((v, i) => (i * 300 / (hr.length - 1)).toFixed(0) + ',' + (80 - (v - 40) * 80 / 100).toFixed(1)).join(' ');
+const chart = tileKey === 'heart'
+? { title: 'Heart today', side: '52–128', isHeart: true, line: line, lastY: (80 - (78 - 40) * 80 / 100).toFixed(1) }
+: tileKey === 'steps'
+? { title: 'Steps · 7 days', side: 'avg 3,830', isBars: true, bars: week.map((w, i) => ({ label: w[0], labColor: i === 6 ? T.text : T.sub, bar: 'width: 100%; height: ' + Math.max(3, Math.round(w[2] / 6000 * 60)) + 'px; background: ' + (i === 6 ? T.steps : T.track) + ';' })) }
+: { title: 'Last night', side: '02:34 → 09:48', isNight: true, isBars: true, barsTitle: 'avg 7h 22m', bars: week.map((w, i) => ({ label: w[0], labColor: i === 6 ? T.text : T.sub, bar: 'width: 100%; height: ' + Math.round(w[1] / 9 * 60) + 'px; background: ' + (i === 6 ? T.sleep : T.track) + ';' })) };
+const gym = this.state.gym;
+const names = [['Bench press', '3 × 10'], ['Bent-over row', '3 × 10'], ['Shoulder press', '3 × 10'], ['Pull-ups', '3 × 8'], ['Bicep curl', '3 × 12'], ['Tricep dips', '3 × 12']];
+const ex = names.map((n, i) => ({
+name: n[0], reps: n[1], on: done[i], mark: done[i] ? '✓' : '',
+toggle: () => { const d = done.slice(); d[i] = !d[i]; this.setState({ done: d }); },
+box: 'width: 22px; height: 22px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; ' + (done[i] ? 'background: ' + T.accent + '; color: ' + T.onAccent + ';' : 'box-shadow: inset 0 0 0 2px ' + T.sub + ';') + cut(5)
+}));
+const wl = { linked: 'LINKED · 64%', lost: 'NOT SEEN 2H', none: 'PHONE ONLY' }[watch];
+return {
+theme: theme, pageNo: 0, T: T, S: S, L: L,
+on: on, off: !on,
+watchLabel: on ? wl : 'OFF',
+watchAria: on ? ({ linked: 'Watch linked, battery 64 percent, synced 3 minutes ago', lost: 'Watch not seen for 2 hours. Open settings', none: 'No watch. Add one in settings' }[watch]) : 'Body is off',
+watchDot: 'width: 8px; height: 8px; border-radius: 50%; background: ' + (watch === 'linked' ? T.ok : watch === 'lost' ? T.bad : T.sub) + ';',
+tiles: tiles, noWatch: on && !hasWatch,
+chart: chart, showChart: !gym,
+gymOpen: gym, toggleGym: () => this.setState({ gym: !gym }),
+chev: gym ? 'HIDE ▲' : 'OPEN ▼', doneLabel: (this.state.moved ? 'Moved to Sat 14:00 · ' : '') + nDone + ' of 6 done',
+nudgeOn: !gym && this.state.tip, nudge: this.state.moved ? 'Moved.' : 'Skipped twice. Move to Sat 14:00?',
+nudgeLabel: this.state.moved ? 'UNDO' : 'MOVE', nudgeBtn: this.state.moved ? 'background: transparent; color: ' + T.skyeText + '; text-decoration: underline;' : S.skyeBtn,
+nudgeAct: () => this.setState({ moved: !this.state.moved }),
+ex: ex
+};
+}
+}
+</script>
+</body>
+</html>

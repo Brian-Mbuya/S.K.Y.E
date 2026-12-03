@@ -148,7 +148,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val store = container.sensors
         val seen = runCatching { Sensors.wifiSeen(appContext) }.getOrNull()
         val printed = seen?.let { WifiPrints.match(WifiPrints.read(appContext), it.connected, it.around) }
-        val resolved = WifiPrints.over(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, store.spots.first(), lastPlace, said), printed, nowMs)
+        val resolved = WifiPrints.over(PlaceResolver.resolve(nowMs, wifi, store.places.first(), fix, PlaceResolver.withLearned(store.spots.first(), store.learnedPlaces()), lastPlace, said), printed, nowMs)
         val motion = runCatching { store.motion.first() }.getOrNull()
         return PlaceDwell.shown(resolved, lastPlace, pending, nowMs, PlaceDwell.dwellFor(resolved?.basis, motion))
     }
@@ -220,7 +220,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // No fixed timetable (2026-11-03): a timetable slot is a class only on a day the group announced or changed it.
         val confirmed = runCatching { db.eventDao().ofType(EventType.CLASS_CONFIRMED, nowMs - 7L * 86_400_000L) }.getOrDefault(emptyList()).mapNotNull { it.refId }
         val week = Announced.week(slots, today, Announced.heard(confirmed, changes))
-        return Commitments(week, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.apply(week, today, changes), coursework, unreadable, catalogue = slots)
+        return Commitments(week, deadlines, reminders, tasks, changes, pastChanges, proposed, words, ClassChanges.applyWeek(week, today, changes), coursework, unreadable, catalogue = slots)
     }
 
     // --- phase 3: what the day is planned from, then the plan ------------------------------
@@ -276,6 +276,11 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             runCatching {
                 GymConfirm.visitDays(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 30L * 86_400_000L), now.zone, nowMs, { BodyLog.pulse(appContext, it) }, usualRest)
             }.getOrDefault(emptySet())
+        // His gym days and time from eight weeks of real visits (GymPattern), kept for Body and the replan.
+        runCatching {
+            val visits = GymConfirm.visits(db.eventDao().ofType(EventType.PLACE_CHANGED, nowMs - 56L * 86_400_000L), now.zone, nowMs, { BodyLog.pulse(appContext, it) }, usualRest)
+            GymPatternBook.write(appContext, GymPattern.of(visits, now))
+        }
         return DayInputs(
             routine = routine,
             choreDoneOn = choreDoneDays(choreDone, now),
@@ -394,7 +399,8 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 val picks =
                     runCatching {
                         // A gym he took is done once he has been today, whatever time he took it for (2026-10-10).
-                        val live = DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place).filterNot { it.kind == "gym" && today in inputs.gymDoneDates }
+                        // A gym still ahead stays (2026-12-02: two ticks this morning read as "done", and his 17:00 gym vanished).
+                        val live = DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place).filterNot { it.kind == "gym" && today in inputs.gymDoneDates && it.startMs <= nowMs }
                         DayOptimizer.asItems(live, now.zone)
                     }.getOrDefault(emptyList())
                 // A sitting he took at the library is that day's revision, not a second one.
@@ -423,13 +429,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         // fixed classes, and the move explains itself. Gym keeps its own cycle.
         // Fixed for the replan: the classes, and today's calendar events that show him busy.
         val classesToday =
-            runCatching { ScheduleEngine.today(com.todaySlots, now).map { it.start to it.end } }.getOrDefault(emptyList()) +
+            // A club session at the gym is the gym, never a class that pushes the gym off (2026-12-02).
+            runCatching { ScheduleEngine.today(com.todaySlots, now).filterNot { DayTick.GYM_EVENT.containsMatchIn(it.code) }.map { it.start to it.end } }.getOrDefault(emptyList()) +
                 inputs.calendar.filter { it.busy && !it.allDay && it.start.toLocalDate() == today }.map { it.start to it.end }
         // A habit answered "done" is filed under its own key ("habit:watch_a_movie"), a chore under "chore:".
         val choreDoneKeys = inputs.choreDoneOn.filterValues { it == today }.keys.map { if (it.startsWith("habit:")) it else "chore:$it" }.toSet()
         // A moved block must be over by wind-down (else tonight's bedtime) — and never past midnight:
         // after a late bedtime the wind-down itself falls after midnight (2026-10-01).
-        val tonightBed = RoutinePlanner.bedtime(routine, com.slots, today, now.zone, alarms, usualOn(today.plusDays(1)))
+        val tonightBed = RoutinePlanner.bedtime(routine, com.todaySlots, today, now.zone, alarms, usualOn(today.plusDays(1)))
         val dayEnd =
             (RoutinePlanner.windDown(routine, tonightBed) ?: tonightBed ?: routine.bedtimeLatest ?: LocalTime.of(22, 0))
                 // …and never past 22:30 (2026-11-19: a missed revision block was moved to midnight under his stored 02:30 bed).
@@ -458,8 +465,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val gymDone = setOfNotNull("gym".takeIf { today in inputs.gymDoneDates && !gymOpen })
         val doneKeys = choreDoneKeys + gymDone + setOfNotNull(Recurring.KEY_REVISION.takeIf { revision?.seen != null || studiedEnough })
         // Still up inside the night: the sleep block starts now and says what is left of it (2026-10-09).
-        val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied).first, now, awake)
-        val workout = RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
+        val routineToday = RoutinePlanner.sleepNow(AdaptivePlan.replan(plannedToday, classesToday, now, doneKeys, dayEnd, occupied, if (HandMoved.gymToday(appContext, today)) java.time.LocalTime.MAX else GymPatternBook.read(appContext)?.latestStart() ?: java.time.LocalTime.of(20, 0)).first, now, awake)
+        // A gym on a day off the plan (a gym he took or moved in, 2026-12-02: "gym now is just a task and not something connected
+        // to body … where is the checklist"): the next session the week has for him, so Body and the block carry the workout.
+        val gymInDay = routineToday.any { it.key == "gym" || it.key.startsWith("pick:gym") }
+        val workout =
+            RoutinePlanner.workoutOn(routine, today, inputs.gymDoneDates, today)?.first
+                ?: if (gymInDay) (1L..7L).firstNotNullOfOrNull { RoutinePlanner.workoutOn(routine, today.plusDays(it), inputs.gymDoneDates, today)?.first } else null
         val session = inputs.session
         val ticks = session?.let { csv(it.completed) } ?: inputs.storedTicks
         val skips = session?.let { csv(it.skipped) } ?: emptySet()
@@ -536,14 +548,27 @@ class ContextEngine(private val container: AppContainer, private val appContext:
 
     // --- phase 4: money -----------------------------------------------------------------
 
-    private class MoneyRead(val budgets: Budgets, val ledger: List<LedgerRow>?, val money: MoneySummary?)
+    private class MoneyRead(val budgets: Budgets, val ledger: List<LedgerRow>?, val money: MoneySummary?, val period: com.jarvis.app.sensors.MoneyPeriod? = null, /** The money coach knows his usual day: it speaks for the money, the old budget bands do not. */ val coached: Boolean = false)
 
     private suspend fun money(now: ZonedDateTime, nowMs: Long): MoneyRead {
         val store = container.sensors
         // His "Cap today" (LifeActions) is today's budget: the bands, the runway and HOME all go by it.
-        val budgets = LifeActions.capped(store.budgets.first(), runCatching { LifeActions.capFor(appContext, now.toLocalDate()) }.getOrNull())
+        // His own plan (MoneySetup) is the budget every part of Skye uses (2026-11-25: an old "KSh 150 a day" card said
+        // "Over today's budget · 126%" beside his KSh 1,200 week). Before he sets one, the stored budgets stand.
+        val plan = runCatching { com.jarvis.app.sensors.MoneyPlan.load(appContext) }.getOrNull()
+        val stored = store.budgets.first()
+        val own = plan?.takeIf { it.chosen }?.let { p -> Budgets(dailyKes = p.dailyTarget.toDouble().coerceAtLeast(1.0), weeklyKes = p.budget.toDouble()) }
+        val budgets = LifeActions.capped(own ?: stored, runCatching { LifeActions.capFor(appContext, now.toLocalDate()) }.getOrNull())
         val ledger = if (store.isEnabled(Sensor.MPESA)) runCatching { container.database.ledgerDao().since(nowMs - 60L * 24 * 60 * 60_000L) }.getOrDefault(emptyList()) else null
-        return MoneyRead(budgets, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgets) })
+        // His money period, learned from when his money comes in (2026-12-01): the same days the Money page counts.
+        val period = ledger?.takeIf { it.isNotEmpty() }?.let { rows -> runCatching { com.jarvis.app.sensors.MoneyPeriods.of(plan ?: com.jarvis.app.sensors.MoneyPlan(), rows, now.toLocalDate(), now.zone) }.getOrNull() }
+        // The coach's figures are the budgets every card goes by (2026-12-01): today's money, and the period's spendable
+        // (what came in less what to save), so a notice never says one number while the Money page says another.
+        val coach = if (ledger != null && period != null) runCatching { com.jarvis.app.sensors.MoneyCoach.read(ledger, period, now.toLocalDate(), now.zone, com.jarvis.app.sensors.MoneySavings.amount(appContext, period.start)) }.getOrNull() else null
+        val coached = coach?.takeIf { it.usualDaily != null && period != null && period.learned }
+        val budgetsUsed = coached?.let { c -> Budgets(dailyKes = c.todayAllowance.toDouble().coerceAtLeast(1.0), weeklyKes = (c.cameIn - c.saveTarget).toDouble().coerceAtLeast(1.0)) } ?: budgets
+        val periodUsed = coached?.let { c -> period!!.copy(budget = (c.cameIn - c.saveTarget).coerceAtLeast(1)) } ?: period
+        return MoneyRead(budgetsUsed, ledger, ledger?.takeIf { it.isNotEmpty() }?.let { Money.summary(it, now, budgetsUsed, periodUsed) }, periodUsed, coached != null)
     }
 
     // --- phase 5: the class, from the timetable, the trips and his habits ----------------
@@ -637,12 +662,14 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             slots = com.slots, deadlines = com.deadlines, reminders = com.reminders, tasks = com.tasks, routine = inputs.routine, plan = day.plan,
             wake = RoutinePlanner.wakeTime(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()], day.plan.usualOn(now.toLocalDate())),
             // His "Earlier bed" (LifeActions) only ever pulls tonight's bed forward.
-            bedtime = LifeActions.earlier(RoutinePlanner.bedtime(inputs.routine, com.slots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))), runCatching { LifeActions.bedFor(appContext, day.night) }.getOrNull()),
+            // Tonight's bed from tomorrow's classes as they now stand (2026-12-01: "Bedtime was 22:15" was worked back from
+            // COSC 472's old 07:00 slot after the class moved to 10:30).
+            bedtime = LifeActions.earlier(RoutinePlanner.bedtime(inputs.routine, com.todaySlots, day.night, now.zone, day.plan.alarms, day.plan.usualOn(day.night.plusDays(1))), runCatching { LifeActions.bedFor(appContext, day.night) }.getOrNull()),
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
             coursework = com.coursework, unreadable = com.unreadable, upNow = upNow(sig, now.toInstant().toEpochMilli()),
-            weather = runCatching { WeatherBook.cached(appContext) }.getOrNull(),
+            weather = runCatching { WeatherBook.current(appContext) }.getOrNull(),
             news = runCatching { NewsBrief.today(appContext, now.toLocalDate())?.lines.orEmpty() }.getOrDefault(emptyList()),
         )
 
@@ -801,17 +828,24 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             // Errands: here where it can be done, or its window closing.
             errands +
             listOfNotNull(
-                InterventionEngine.forBrief(partial),
+                // No morning brief (2026-11-21, Brian: "the weekly reports and morning briefs i never use those").
                 cls.nextClass?.let { InterventionEngine.forClass(it, sig.resolved?.place, now, classWord(it), unconfirmed = it.id !in confirmedAt && com.changes.none { c -> "class:${c.unit}:${c.date}" == it.id }) },
                 gymItem?.let { InterventionEngine.forRoutine(it, sig.resolved?.place, now, started = gymStarted, finished = gymFinished) },
                 // Revision at the library, a gym he took: when he is not there, said as a trip with its leave time.
                 partial.routineToday.filter { it.key == "revision" || it.key.startsWith("pick:") }
                     .firstNotNullOfOrNull { InterventionEngine.forTrip(it, sig.resolved?.place, now, leaveFor(it.start)) },
-                summary?.let { InterventionEngine.forBudget("day", it.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = false)) },
-                summary?.let { InterventionEngine.forBudget("week", it.week, "from-${Money.weekStart(now).toLocalDate()}", InterventionEngine.moneyAdvice(it, now.toLocalDate(), week = true)) },
+                // One budget card at a time (2026-12-01: a HIGH "over today's budget" card every day of a week is noise he
+                // learns to ignore). The period's card speaks for the money period; a day's card only when the period is fine.
+                // With the money coach on (2026-12-01), its big-day and broke cards speak; the old bands said "90% used · at this
+                // rate KSh 48,015" on the day the money came in.
+                summary?.takeIf { !money.coached }?.let { s ->
+                    val periodStart = money.period?.start ?: Money.weekStart(now).toLocalDate()
+                    InterventionEngine.forBudget("week", s.week, "from-$periodStart", InterventionEngine.moneyAdvice(s, now.toLocalDate(), week = true))
+                        ?: InterventionEngine.forBudget("day", s.today, now.toLocalDate().toString(), InterventionEngine.moneyAdvice(s, now.toLocalDate(), week = false))
+                },
                 // One large spend, and money about to run out (2026-10-19, Brian's pack, brief 01 E).
-                money.ledger?.let { MoneyAlerts.bigSpend(it, now, money.budgets, summary) },
-                MoneyAlerts.lowRunway(summary, now),
+                money.ledger?.takeIf { !money.coached }?.let { MoneyAlerts.bigSpend(it, now, money.budgets, summary) },
+                MoneyAlerts.lowRunway(summary, now).takeIf { !money.coached },
             )
     }
 
@@ -1040,7 +1074,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 BodySense.maxHourly(com.jarvis.app.sensors.BodyLog.watchSteps(app, today), BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.watchSamples(app), today, now.zone))
             }.getOrNull()
         val phoneHourly = runCatching { BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.phoneSamples(app), today, now.zone) }.getOrNull()
-        val steps = BodySense.steps(watchHourly, phoneHourly, ctx.watch.stepsToday)
+        // The watch's day total from Health Connect too, when the Bluetooth link is down (2026-12-01: the watch said 17,000,
+        // Skye showed the phone's 10,000 — the Oraimo app's count reached Health Connect but was never read into the day).
+        val healthSteps =
+            runCatching { container.sensors.healthSnapshot.first() }.getOrNull()
+                ?.takeIf { java.time.Instant.ofEpochMilli(it.at).atZone(now.zone).toLocalDate() == today }?.steps
+        val watchTotal = listOfNotNull(ctx.watch.stepsToday, healthSteps).maxOrNull()
+        val steps = BodySense.steps(watchHourly, phoneHourly, watchTotal)
         val stepsToday = steps?.total ?: ctx.watch.stepsToday
         // Last night as the screen saw it, kept once he is up.
         runCatching {
@@ -1049,7 +1089,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             Sensors.activityMarks(app, from, nowMs)?.let { marks -> BodySense.screenNight(marks, today, now.zone, nowMs)?.let { com.jarvis.app.sensors.BodyLog.putNight(app, "phone", it) } }
         }
         val nights =
-            runCatching { BodySense.nights(com.jarvis.app.sensors.BodyLog.nights(app, "watch"), ctx.sleepNights, com.jarvis.app.sensors.BodyLog.nights(app, "phone")) }.getOrDefault(ctx.sleepNights)
+            runCatching { BodySense.nights(com.jarvis.app.sensors.BodyLog.nights(app, "watch"), ctx.sleepNights, com.jarvis.app.sensors.BodyLog.nights(app, "phone"), now.toLocalDateTime()) }.getOrDefault(ctx.sleepNights)
         val pulse = runCatching { com.jarvis.app.sensors.BodyLog.pulse(app, today) }.getOrDefault(emptyList())
         val resting = BodySense.resting(pulse, steps?.hourly)
         resting?.let { r -> runCatching { com.jarvis.app.sensors.BodyLog.putResting(app, today, r) } }

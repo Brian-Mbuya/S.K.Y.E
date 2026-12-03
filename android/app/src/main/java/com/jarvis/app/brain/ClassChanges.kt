@@ -87,7 +87,7 @@ object ClassChanges {
     // "No 1pm class", "no cosc 434 class", "we won't have class" (2026-09-28: "No 1pm class cosc 434" read as group work).
     private val CANCEL =
         Regex(
-            """\b(no (?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s+)?(?:[a-z]{3,4}\s?-?\d{3}\s+)?(?:class(?:es)?|lecture|lesson|session|lec\b)|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|won'?t have (?:a )?(?:class|lecture)|will not (?:be|hold)|will not have (?:a )?(?:class|lecture)|there(?:'s| is| will be) no (?:class|lecture)|off today|is off|postponed|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""",
+            """\b(no (?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?\s+)?(?:[a-z]{3,4}\s?-?\d{3}\s+)?(?:class(?:es)?|lecture|lesson|session|lec\b)|no [a-z]{3,4}\s?-?\d{3}(?=\s*(?:[,.!;]|$|today|leo|tomorrow|kesho|this week))|cancel+ed|cancel|not (?:be )?(?:coming|there|in|available|happening|holding)|won'?t (?:be|make it|hold)|won'?t have (?:a )?(?:class|lecture)|will not (?:be|hold)|will not have (?:a )?(?:class|lecture)|there(?:'s| is| will be) no (?:class|lecture)|off today|is off|postponed|hakuna (?:class|lecture|darasa|lec)|(?:class|lecture|lec) haiko|haiko|haitakuwa|imeahirishwa)""",
         )
     private val CLASS_WORD = Regex("""\b(class(?:es)?|lecture|lesson|session|lec)\b""")
     /** "S 207 for COSC 435 class!": a room said first, then what it is for. */
@@ -114,6 +114,9 @@ object ClassChanges {
     /** "moved from Friday to Monday": the day it was is not the day it is. */
     private val FROM_DAY = Regex("""\bfrom\s+(?:today|tomorrow|kesho|leo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""", RegexOption.IGNORE_CASE)
     private val VENUE = Regex("""\b(venue|room|hall|lab|meet in|(?:we(?:'ll| will)|will|now) be in|shifted to|is in)\b""")
+    /** "We (might) have COSC 434 …", "COSC 434 physically", "in person": a class being held, said by the class. */
+    private val HAVE_CLASS = Regex("""\b(?:we|you|there)(?:'ll|\s+(?:will|might|may|shall|could|should|would))?\s+(?:have|be having|be)\b|\b(?:physical(?:ly)?|in[- ]person|face[- ]to[- ]face)\b""")
+
     private val EXTRA = Regex("""\b(make[- ]?up|extra (?:class|lecture|session)|additional (?:class|lecture)|double (?:class|lecture)|recovery (?:class|lecture))\b""")
     private val ASSESS = Regex("""\b(cat\s?\d?|test|quiz|exam|assignment)\b""")
 
@@ -222,8 +225,16 @@ object ClassChanges {
                 // The class rep's bare line — "Cosc 451 tomorrow 7am", "Cosc 428 8am" — is the class at that time
                 // (2026-10-08, missed eight times in a week): a move off the timetable's time, an extra on a day it has none.
                 time != null && unitIn(low, units) != null && bare(low) -> ScheduleChange.Kind.MOVED
+                // The rep's line with more after it: "COSC 428 Kesho 8am. Get ready to present your group project"
+                // (2026-11-24, missed: the second sentence made it not bare). The first sentence is the announcement.
+                time != null && unitIn(low, units) != null && bare(low.split(Regex("""[.!?\n]""")).first().trim()) -> ScheduleChange.Kind.MOVED
                 // "Cosc 451 tomorrow we use this link from 7:30" (2026-11-13): the unit, a time, and the link to join by.
                 time != null && unitIn(low, units) != null && LINK_CUE.containsMatchIn(low) -> ScheduleChange.Kind.MOVED
+                // "We might have cosc 434 physically at 4pm, stay tuned" (2026-11-24, never read): the class at that time
+                // today, a move when it meets today, an extra when it does not. "might" keeps it unconfirmed (Consequence).
+                time != null && unitIn(low, units) != null && HAVE_CLASS.containsMatchIn(low) ->
+                    if (slots.any { it.courseCode.equals(unitIn(low, units), ignoreCase = true) && it.weekday == (parsed?.date ?: today).dayOfWeek.value - 1 }) ScheduleChange.Kind.MOVED
+                    else ScheduleChange.Kind.EXTRA
                 else -> return null
             }
         val date = resolveDate(parsed?.date ?: inferred?.second, unit, slots, today, kind)
@@ -355,6 +366,19 @@ object ClassChanges {
     /** "ONE More DAY TO GO", "3 days left", "countdown": a poster counting down, never a timed thing on his day. */
     fun countdown(name: String): Boolean = COUNTDOWN.containsMatchIn(name)
 
+    private val RANGE = Regex("""(?i)\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b""")
+
+    /** The end of a "8:30 AM - 4:30 PM" range that starts at [start], or null. */
+    fun rangeEnd(text: String, start: LocalTime): LocalTime? =
+        RANGE.findAll(text).firstNotNullOfOrNull { m ->
+            fun h(v: String, mark: String) = v.toInt().let { x -> if (mark.equals("pm", true) && x < 12) x + 12 else if (mark.equals("am", true) && x == 12) 0 else x }
+            val endMark = m.groupValues[6]
+            val startMark = m.groupValues[3].ifEmpty { endMark }
+            val s = runCatching { LocalTime.of(h(m.groupValues[1], startMark), m.groupValues[2].ifEmpty { "0" }.toInt()) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            val e = runCatching { LocalTime.of(h(m.groupValues[4], endMark), m.groupValues[5].ifEmpty { "0" }.toInt()) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            e.takeIf { s == start && it.isAfter(start) }
+        }
+
     fun eventName(row: ScheduleChangeRow): String =
         if (Consequence.namedForChat(row)) MessageText.headline(row.excerpt) ?: row.unit else row.unit
 
@@ -388,6 +412,14 @@ object ClassChanges {
      */
     fun apply(slots: List<CachedSlot>, date: LocalDate, accepted: List<ScheduleChangeRow>): List<CachedSlot> =
         resolve(slots, date, accepted).filterNot { it.cancelled }.map { it.slot }
+
+    /**
+     * The coming week ([today] and the six days after) with every day's accepted changes applied, not only today's
+     * (2026-12-01: COSC 472 moved to Tue 10:30 on Monday, but tomorrow's wake was planned off its old 07:00 slot, so
+     * Skye put him to bed at 22:15 and up at 05:45 for a class that was not then). Each date resolves its own weekday.
+     */
+    fun applyWeek(slots: List<CachedSlot>, today: LocalDate, accepted: List<ScheduleChangeRow>): List<CachedSlot> =
+        (0L..6L).fold(slots) { acc, d -> apply(acc, today.plusDays(d), accepted) }
 
     /**
      * [date]'s classes and events as they stand (the canvas's `resolveDay`, roadmap M2): the timetable with what he
@@ -462,7 +494,9 @@ object ClassChanges {
             val group = c.source.substringBefore(" · ").trim()
             if (events.any { !it.cancelled && it.slot.startTime == start.toString() && it.slot.courseTitle.substringBefore(" · ").trim().equals(group, ignoreCase = true) }) continue
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
-            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(2).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
+            // Its own end when it said one ("8:30 AM - 4:30 PM": the exhibition, 2026-12-03, ran to 09:30 and the gym was put at 15:00).
+            val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: rangeEnd(c.excerpt, start) ?: start.plusHours(1).let { if (it < start) LocalTime.of(23, 59) else it }
+            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = end.toString(), venue = venue, tz = tz)
             events +=
                 when {
                     off != null -> ResolvedSlot(slot, ResolvedSlot.Status.CANCELLED, off.id, off.source)

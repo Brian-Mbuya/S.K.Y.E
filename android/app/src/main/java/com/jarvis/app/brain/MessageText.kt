@@ -49,7 +49,8 @@ object MessageText {
     private val URL = Regex("""https?://\S+|\b\S+\.(?:com|org|net|dev|gle|ly)/\S*""")
     /** A date or a clock in it: "Thurs, 8th Oct, 8PM EAT" is when, not what. */
     private val WHEN = Regex("""(?i)\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b,""")
-    private val INFO_LINE =Regex("""^\s*(?:📍|📅|🗓|⏰|🕐|🕒|💰|🔗|📌|☎|📞|💻)""")
+    // 🎟 and 👉 too (2026-12-03): "🎟️ Free entry" became the exhibition's name on his Friday.
+    private val INFO_LINE =Regex("""^\s*(?:📍|📅|🗓|⏰|🕐|🕒|💰|🔗|📌|☎|📞|💻|🎟|🎫|👉)""")
     private val SYMBOLS = Regex("""[^\p{L}\p{N}\s&'’:!?.,/+()-]""")
 
     /** Openers that announce rather than name: "HAPPENING THIS SATURDAY", "TONIGHT:", "GDG CHUKA:". */
@@ -86,7 +87,9 @@ object MessageText {
     fun headline(raw: String): String? {
         val text = java.text.Normalizer.normalize(normalize(raw), java.text.Normalizer.Form.NFKC)
         val lines = text.split('\n').map { it.replace(URL, " ").trim() }.filter { it.isNotBlank() }.take(6)
-        for (l in lines) {
+        // A shared link's preview "🔗 site · tagline | Page Title": the page title after the bar is a name worth reading.
+        val linkTitles = lines.filter { it.trimStart().startsWith("🔗") && " | " in it }.map { it.substringAfterLast(" | ").trim() }
+        for (l in lines + linkTitles) {
             // "📍 Starwoods Garden", "📅 Tuesday", "⏰ 8 PM": the where and when, never the what.
             if (INFO_LINE.containsMatchIn(l)) continue
             val line = l.replace(SYMBOLS, " ").replace(Regex("""\s+"""), " ").trim()

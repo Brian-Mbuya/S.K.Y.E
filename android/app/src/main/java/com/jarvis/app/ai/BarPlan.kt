@@ -57,6 +57,12 @@ object BarPlan {
             // 2026-11-19: what he is doing now is not a task; a film he wants is not a task.
             "playing fifa with the guys" to """{"actions":[{"kind":"doing","title":"Playing fifa"}]}""",
             "I feel like watching something sad" to """{"actions":[{"kind":"film","title":"Watch something sad"}]}""",
+            // 2026-11-24, the on-phone bench: a state with a place is still "doing"; asking for a film is "film", not a question;
+            // a thing to do "when" something happens has no clock, so it is a task.
+            "relaxing with friends at the hostel" to """{"actions":[{"kind":"doing","title":"Relaxing with friends"}]}""",
+            "revising for 428 at hillside" to """{"actions":[{"kind":"doing","title":"Revising for 428"}]}""",
+            "suggest a comedy for tonight" to """{"actions":[{"kind":"film","title":"Comedy for tonight"}]}""",
+            "don't let me forget to pay rent when the loan comes" to """{"actions":[{"kind":"task","title":"Pay rent when the loan comes"}]}""",
         )
 
     fun system(): String =
@@ -112,6 +118,20 @@ object BarPlan {
     private val COUNTS = mapOf("two" to 2, "three" to 3, "four" to 4, "2" to 2, "3" to 3, "4" to 4)
     private val STOP = setOf("the", "a", "an", "to", "my", "me", "at", "on", "in", "for", "and", "of", "up", "is", "it", "be")
 
+    private val CONDITION = Regex("""\b(when|once|after|before)\b""")
+    private val EVENING = Regex("""\b(tonight|evening|night|usiku|jioni)\b""")
+
+    /**
+     * "call mum at 8 tonight and pray at 9": a bare morning hour on a line that says tonight or evening is the evening
+     * one, when the line backs that reading too (2026-11-24 bench: the model wrote 09:00 for "pray at 9").
+     */
+    private fun evening(text: String, time: LocalTime?, said: Set<LocalTime>): LocalTime? {
+        if (time == null || time.hour !in 1..11) return time
+        if (!EVENING.containsMatchIn(text.lowercase(Locale.ROOT))) return time
+        val pm = time.plusHours(12)
+        return if (pm in said) pm else time
+    }
+
     /** [acts] as the line backs them, or null when any one is not backed (the rules then decide). */
     fun vouch(text: String, acts: List<Act>): List<Checked>? {
         if (acts.isEmpty() || acts.size > 6) return null
@@ -119,12 +139,18 @@ object BarPlan {
         val words = text.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9']+""")).filter { it.length > 2 && it !in STOP }.toSet()
         val out = mutableListOf<Checked>()
         for (a in acts) {
-            val kind = a.kind.trim().lowercase(Locale.ROOT)
+            var kind = a.kind.trim().lowercase(Locale.ROOT)
             if (kind !in KINDS) return null
-            val time = a.time.trim().takeIf { it.isNotEmpty() }?.let { t -> runCatching { LocalTime.parse(if (t.length == 4) "0$t" else t) }.getOrNull() ?: return null }
+            val time = evening(text, a.time.trim().takeIf { it.isNotEmpty() }?.let { t -> runCatching { LocalTime.parse(if (t.length == 4) "0$t" else t) }.getOrNull() ?: return null }, said)
             // A clock he did not write is never acted on.
             if (time != null && time !in said) return null
-            if ((kind == "alarm" || kind == "reminder") && time == null) return null
+            if (kind == "alarm" && time == null) return null
+            // A reminder tied to something happening, not a clock, is a thing to do (2026-11-24 bench: "…when I get
+            // paid"). With neither, the rules ask "When?".
+            if (kind == "reminder" && time == null) {
+                if (!CONDITION.containsMatchIn(text.lowercase(Locale.ROOT))) return null
+                kind = "task"
+            }
             val title = a.title.trim().take(60).ifEmpty { if (kind == "alarm") "Wake up" else return null }
             // A title from his words, not invented (an alarm is "Wake up" whatever he wrote).
             if (kind !in setOf("alarm", "question", "skip_classes", "doing", "film")) {

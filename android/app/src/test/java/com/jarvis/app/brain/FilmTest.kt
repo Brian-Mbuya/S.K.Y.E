@@ -163,7 +163,7 @@ class FilmTest {
     @Test
     fun `the offers he earns - daily until the record says otherwise, never none`() {
         assertEquals(7, FilmCooperation.of(listOf(answer(6, "ignored")), NOW).perWeek)
-        assertEquals(2, FilmCooperation.of(List(6) { answer(6, "ignored") }, NOW).perWeek)
+        assertEquals(3, FilmCooperation.of(List(6) { answer(6, "ignored") }, NOW).perWeek)
         assertEquals(4, FilmCooperation.of(List(3) { answer(6, "ignored") } + answer(6, "taken"), NOW).perWeek)
         assertEquals(7, FilmCooperation.of(List(3) { answer(6, "taken") } + answer(6, "declined"), NOW).perWeek)
     }

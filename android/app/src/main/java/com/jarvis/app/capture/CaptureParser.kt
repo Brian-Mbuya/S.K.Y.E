@@ -69,6 +69,9 @@ object CaptureParser {
     private val NEXT_WEEK = Regex("""\bnext\s+week\b""")
     private val IN_SPAN =
         Regex("""\b(?:in|after|baada ya)\s+(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|half an?)\s*(minutes?|mins?|hours?|hrs?|h|dakika|masaa|saa)(\s+and a half)?\b""")
+    /** "5 mins from now", "an hour from now" (2026-11-25: "alarm 5 mins from now" became his 08:45 wake alarm). */
+    private val FROM_NOW =
+        Regex("""\b(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|half an?)\s*(minutes?|mins?|hours?|hrs?|h|dakika|masaa|saa)(\s+and a half)?\s+from\s+now\b""")
     private val NOON = Regex("""\b(?:at\s+)?(noon|midday|midnight)\b""")
     private val ORDINAL_DAY =Regex("""\b(?:on|by|to|till|until|before|due)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:floor|year|time|place|edition|anniversary))""")
     /** "Wednesday next week", "next week Wednesday": that day of the week after this one (2026-10-12: read as next Monday). */
@@ -135,16 +138,23 @@ object CaptureParser {
             else -> raw.toInt()
         }
 
-    /** A day/month with no year means the next time it comes round. */
+    /**
+     * A day/month with no year means the next time it comes round, unless it passed in the last [PAST_DAYS] days: then it
+     * is a post about something already over, read late (2026-12-01: "Saturday, 24th October" seen in November became
+     * an event on 24 Oct 2027, and "27 November" read on the 28th a masterclass in 2027).
+     */
     private fun upcoming(today: LocalDate, month: Int, day: Int, year: Int?): LocalDate? =
         runCatching {
                 if (year != null) LocalDate.of(year, month, day)
                 else {
                     val candidate = LocalDate.of(today.year, month, day)
-                    if (candidate.isBefore(today)) candidate.plusYears(1) else candidate
+                    if (candidate.isBefore(today.minusDays(PAST_DAYS))) candidate.plusYears(1) else candidate
                 }
             }
             .getOrNull()
+
+    /** How far back a yearless date is still read as this year's (a late-read post), not next year's. */
+    const val PAST_DAYS = 90L
 
     /**
      * @param knownUnits unit codes the phone has cached ("COSC 451"), so a bare
@@ -188,7 +198,7 @@ object CaptureParser {
         var time: LocalTime? = null
         var relDate: LocalDate? = null
         // "in 30 minutes", "in 2 hours", "in an hour", "baada ya dakika 20": from now (2026-10-12: all were saved with no time).
-        IN_SPAN.find(low)?.let { m ->
+        (IN_SPAN.find(low) ?: FROM_NOW.find(low))?.let { m ->
             val n = m.groupValues[1].let { w -> if (w.startsWith("half")) 0 else w.toIntOrNull() ?: NUMBER_WORDS[w] ?: 1 }
             val unitWord = m.groupValues[2]
             val minutes = when {

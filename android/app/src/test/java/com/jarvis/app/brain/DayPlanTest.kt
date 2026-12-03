@@ -59,7 +59,8 @@ class DayPlanTest {
         val t = plan.entries.first { it.id == "t" }
         assertFalse(t.start.isBefore(at(9, 30)))
         assertFalse(t.overlaps(cls))
-        assertEquals(at(12), t.start)
+        // After the class, with time to walk away from it (2026-12-02).
+        assertEquals(at(12, 15), t.start)
     }
 
     @Test
@@ -206,17 +207,18 @@ class DayPlanTest {
         val t = FollowThrough.adjust(DayPlan.Open("t", "Read chapter 4"), FollowThrough.Learned(FollowThrough.Why.TIRED, 14, day), day)
         val plan = DayPlan.build(listOf(morning), listOf(t), at(9, 30), at(21, 30))
         assertTrue(plan.unplaced.isEmpty())
-        assertEquals(at(12, 30), plan.entries.first { it.id == "t" }.start)
+        assertEquals(at(12, 45), plan.entries.first { it.id == "t" }.start)
     }
 
     @Test
     fun noTimeLeavesRoomAfterIt() {
-        val meeting = DayPlan.Entry("event:meeting", DayPlan.Kind.EVENT, "Group meeting", at(8, 50), at(10))
+        // At 09:00, with a quarter hour to get there (2026-12-02): a half-hour task still just fits before it.
+        val meeting = DayPlan.Entry("event:meeting", DayPlan.Kind.EVENT, "Group meeting", at(9), at(10))
         val plain = DayPlan.build(listOf(meeting), listOf(DayPlan.Open("t", "Call the landlord")), at(8), at(21, 30))
         assertEquals(at(8, 15), plain.entries.first { it.id == "t" }.start)
         val t = FollowThrough.adjust(DayPlan.Open("t", "Call the landlord"), FollowThrough.Learned(FollowThrough.Why.NO_TIME, 9, day), day)
         val plan = DayPlan.build(listOf(meeting), listOf(t), at(8), at(21, 30))
-        assertEquals(at(10), plan.entries.first { it.id == "t" }.start)
+        assertEquals(at(10, 15), plan.entries.first { it.id == "t" }.start)
     }
 
     @Test

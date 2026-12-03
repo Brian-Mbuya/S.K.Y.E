@@ -45,6 +45,11 @@ object Collisions {
         val at: ZonedDateTime,
         val title: String,
         val detail: String,
+        /** An overlap's two sides, to pick one on Home (v3 H4): titles and the commitments' keys. */
+        val aTitle: String = "",
+        val bTitle: String = "",
+        val aKey: String = "",
+        val bKey: String = "",
     )
 
     private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
@@ -52,6 +57,9 @@ object Collisions {
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
     private val ONLINE = Regex("""\b(online|zoom|meet|teams|virtual)\b|https?://""", RegexOption.IGNORE_CASE)
     private val WORD = Regex("""[\p{L}\p{N}]{3,}""")
+
+    /** A building code before a room number: "BSL 003", "BSL001", "SRP L502". */
+    private val BUILDING = Regex("""\b([A-Za-z]{2,4})\s?[A-Za-z]?\d{2,4}\b""")
 
     /** Fixed in time and place: a class or an event with hours. Routine blocks, reminders and all-day events are not. */
     private fun fixed(c: Commitment): Boolean =
@@ -62,6 +70,11 @@ object Collisions {
     /** One thing heard twice (a session posted in two groups) is not a clash with itself. */
     internal fun sameThing(a: Commitment, b: Commitment): Boolean {
         if (Duration.between(a.start, b.start).abs().toMinutes() > 5) return false
+        // The same start in the same building is one thing told twice (2026-12-03: the exhibition in his calendar at
+        // BSL001 and the poster's "BSL 003" were "Two events clash, pick one").
+        val ba = a.venue?.let { BUILDING.find(it)?.groupValues?.get(1)?.uppercase(Locale.ROOT) }
+        val bb = b.venue?.let { BUILDING.find(it)?.groupValues?.get(1)?.uppercase(Locale.ROOT) }
+        if (ba != null && ba == bb) return true
         val wa = words(a.title)
         val wb = words(b.title)
         if (wa.isEmpty() || wb.isEmpty()) return false
@@ -94,8 +107,10 @@ object Collisions {
                     out +=
                         Collision(
                             "collide:overlap:" + key(a.title, b.title, b.start.toLocalDate().toString()), Kind.OVERLAP, stake, b.start,
-                            "${a.title} and ${b.title} overlap",
+                            // The prototype's words (v3 Main): "Two events clash at 19:00"; the two names are its choices.
+                            if (b.start.toLocalDate() == now.toLocalDate()) "Two events clash at ${b.start.format(CLOCK)}" else "Two events clash ${b.start.format(DAY)} ${b.start.format(CLOCK)}",
                             "${b.start.format(DAY)}: ${span(a)}, ${span(b)}. You can't be at both.",
+                            aTitle = a.title, bTitle = b.title, aKey = a.key.orEmpty(), bKey = b.key.orEmpty(),
                         )
                 } else if (gap >= 0 && !online(a) && !online(b)) {
                     val from = place(a)

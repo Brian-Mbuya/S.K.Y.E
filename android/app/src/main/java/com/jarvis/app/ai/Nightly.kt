@@ -231,6 +231,9 @@ object Nightly {
     suspend fun fetch(app: JarvisApp, today: LocalDate = LocalDate.now()): Boolean {
         val c = app.container
         val token = c.settings.token.first().takeIf { it.isNotBlank() } ?: return false
+        // The teacher's lessons first, on their own (2026-11-25 audit: the Dell graded 60–100 lines a day, yet the phone
+        // held 0 lessons — they were fetched only after the reflections call, and that call failing returned first).
+        fetchLessons(app, token)
         val dao = c.database.reflectionDao()
         val since = runCatching { dao.lastProcessed() }.getOrNull()
         val got = runCatching { c.api(c.settings.baseUrl.first()).reflections("Bearer $token", since) }.getOrNull() ?: return false
@@ -254,16 +257,22 @@ object Nightly {
         runCatching { P4State.keep(app, c.api(c.settings.baseUrl.first()).p4("Bearer $token")) }
         // The news that could change his day (2026-10-20): for the brief, his messages and his tasks.
         runCatching { WorldNow.keep(app, c.api(c.settings.baseUrl.first()).worldNews("Bearer $token")) }
+        load(app)
+        return true
+    }
+
+    private suspend fun fetchLessons(app: JarvisApp, token: String) {
+        val c = app.container
         // The teacher's corrections of the phone's model (2026-10-15), since the newest the phone keeps.
         runCatching {
             val got = c.api(c.settings.baseUrl.first()).lessons("Bearer $token", c.lessons.since())
             // Candidates are lessons; every disagreement, silver too, is a question to him, not a verdict (roadmap M5):
             // his answer is gold and outranks the P4 from then on.
-            c.lessons.add(got.filter { it.tier != "silver" }.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) })
+            val kept = got.filter { it.tier != "silver" }
+            c.lessons.add(kept.map { l -> LessonBook.Lesson(l.lineId, l.conversation, l.text, l.phoneKind, l.kind, l.checkedAt) }, got.maxOfOrNull { it.checkedAt })
+            android.util.Log.i("jarvis.lessons", "fetched ${got.size}, kept ${kept.size}")
             got.takeLast(5).forEach { l -> HeadAsks.note(app, HeadAsks.Disagreement(l.lineId, l.text, l.phoneKind, l.kind, isoMs(l.checkedAt).takeIf { it > 0 } ?: System.currentTimeMillis())) }
-        }
-        load(app)
-        return true
+        }.onFailure { android.util.Log.i("jarvis.lessons", "not fetched: ${it.javaClass.simpleName} ${it.message}") }
     }
 
     private fun isoMs(iso: String): Long = runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0L)

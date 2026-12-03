@@ -98,3 +98,34 @@ def test_hours_said_reads_clocks_words_and_swahili() -> None:
     assert 21 in hours_said("at 21:00")
     assert 14 in hours_said("tukutane saa nane")
     assert 9 in hours_said("saa tatu asubuhi")
+
+
+def test_a_bare_clock_is_the_next_one_after_the_line_and_a_past_one_is_no_plan() -> None:
+    # 2026-12-02: Isaac at 19:54, "w'll start at 8:30" meant 20:30 that evening. Read at 23:00 it had
+    # become Thursday 08:30 ("Meeting at 8:30" on his day). Now it is Wednesday 20:30, gone: no plan.
+    isaac = PlanIn(
+        chat="Isaac Kahura",
+        now="2026-12-02T23:00:00+03:00",
+        lines=[
+            ChatLine(who="Isaac Kahura", text="w'll start at 8:30,,,,,ambia watu", at="2026-12-02T19:54:00+03:00"),
+            ChatLine(who="Isaac Kahura", text="sawa,,,,piga screenshot then tuma", at="2026-12-02T21:45:00+03:00"),
+        ],
+    )
+    assert vouch(PlanOut(has_plan=True, title="Meeting", clock="08:30", confidence=0.8), isaac) is None
+    # Read while it was still ahead, it is the same evening's 20:30.
+    early = isaac.model_copy(update={"now": "2026-12-02T20:00:00+03:00", "lines": isaac.lines[:1]})
+    plan = vouch(PlanOut(has_plan=True, title="Meeting", clock="08:30", confidence=0.8), early)
+    assert plan is not None and plan["at"].startswith("2026-12-02T20:30")
+
+
+def test_the_day_is_the_day_of_the_line_that_says_the_time() -> None:
+    # "before builders jam at 8:15 p.m." on Wednesday at 19:10 is Wednesday's 20:15, not Thursday's.
+    gdg = PlanIn(
+        chat="GDG Core Team 26/27",
+        now="2026-12-02T23:46:00+03:00",
+        lines=[
+            ChatLine(who="Isaac Kahura", text="join the masterclass before builders jam at 8:15 p.m.", at="2026-12-02T19:10:00+03:00"),
+            ChatLine(who="Fran", text="I propose a Leads Hangout on this Note", at="2026-12-02T23:19:00+03:00"),
+        ],
+    )
+    assert vouch(PlanOut(has_plan=True, title="Leads Hangout", clock="20:15", confidence=0.8), gdg) is None

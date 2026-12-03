@@ -18,7 +18,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jarvis.app.JarvisApp
-import com.jarvis.app.capture.CaptureBar
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.unit.dp
 import com.jarvis.app.capture.CaptureViewModel
 import com.jarvis.app.ui.theme.JarvisTheme
 import kotlinx.coroutines.delay
@@ -52,12 +56,20 @@ class SkyeLineActivity : ComponentActivity() {
                         finish()
                     }
                 }
-                Box(
-                    Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { finish() },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    // The bar swallows its own taps, so only the dimmed part closes.
-                    Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}) { CaptureBar(vm, focus = true) }
+                // Tell Skye, the final design's screen, over whatever he was in: the same line means the same thing here.
+                com.jarvis.app.ui.skye.SkyeTheme {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val bars = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                        val ime = androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                        val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        com.jarvis.app.ui.skye.SkyeFrame()
+                        com.jarvis.app.ui.skye.SkyeTell(
+                            com.jarvis.app.ui.HomeUiState(),
+                            vm,
+                            onClose = { finish() },
+                            insets = com.jarvis.app.ui.skye.PageInsets(top = bars + 12.dp, bottom = maxOf(nav + 30.dp, ime + 12.dp), side = (maxWidth.value * 40f / 390f).dp),
+                        )
+                    }
                 }
             }
         }

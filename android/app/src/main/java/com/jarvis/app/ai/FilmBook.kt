@@ -492,6 +492,21 @@ object FilmBook {
         return "${slot.start} · ${best.title.title}"
     }
 
+    /**
+     * Today's film slot still ahead and the best pick for it, for the free-time offer on HOME and TASKS (2026-12-01, Brian:
+     * "movie recommendation during free time" — [today] had lost its only screen with the old HUD, so a slot reached him
+     * only as a notice at its minute). Null once he answered it or there is none.
+     */
+    fun offerToday(context: Context, now: ZonedDateTime): Pair<FilmSlots.Slot, FilmPick.Pick>? {
+        val decided = prefs(context).getStringSet("decided", emptySet()).orEmpty().map { it.substringBefore('|') }.toSet() + doneDays(context).map { it.toString() }
+        val slot = plan(context).firstOrNull { it.date == now.toLocalDate() && now.toLocalTime().isBefore(it.start.plusMinutes(30)) && it.id !in decided && it.date.toString() !in decided } ?: return null
+        val best = picks(context, FilmPick.Mood.OKAY, slot.minutes).firstOrNull() ?: return null
+        return slot to best
+    }
+
+    /** His take or turn-down of a slot offered on HOME or TASKS: learned like a notice's answer ([FilmCooperation]). */
+    fun answerOffer(context: Context, slotId: String, taken: Boolean) = decided(context, slotId, if (taken) OfferLearning.TAKEN else OfferLearning.DECLINED)
+
     /** The worker wakes for the slot itself, so the notice is on time and not at the next tick. */
     fun ticks(context: Context, now: ZonedDateTime): List<ZonedDateTime> =
         plan(context).map { it.date.atTime(it.start).atZone(now.zone) }.filter { it.isAfter(now) }.take(1)

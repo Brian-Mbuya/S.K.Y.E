@@ -50,39 +50,40 @@ import kotlin.math.sin
  * page, chamfered cards, mono labels, pill buttons. Signal orange only for now, next, needs action and early starts.
  */
 object Hud {
-    val Ground = Color(0xFF050505)
-    val Text = Color(0xFFF2EEE8)
-    val Muted = Color(0xFF96918B)
-    val Faint = Color(0xFF8F867C)
-    val Disabled = Color(0xFF6E655C)
+    // The final design's colours (2026-11-21): every older sheet follows the look he picked.
+    val Ground: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.bg
+    val Text: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.text
+    val Muted: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sub
+    val Faint: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sub
+    val Disabled: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.dotOff
 
     /** Hairlines: [Line] between things, [Line3] the faint rule, [Line2] a control's border. */
-    val Line = Color(0xFF33241A)
-    val Line2 = Color(0xFF4A321F)
-    val Line3 = Color(0xFF221911)
+    val Line: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
+    val Line2: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
+    val Line3: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
 
     /** Cards sit on the surface at 92% so the frame's lines never run behind text. */
-    val Card = Color(0xEB14100C)
-    val Tile = Color(0xFF221911)
+    val Card: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.panel
+    val Tile: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sel
 
     /** The handle above the dock: the only hint that up opens every app (redesign v2). */
-    val Handle = Color(0xFF4A3A2A)
-    val Orange = Color(0xFFFF791A)
+    val Handle: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.dotOff
+    val Orange: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.accent
     /** Bad news only: [Red] for bars, [RedText] for words. */
-    val Red = Color(0xFFFF5A4A)
-    val RedText = Color(0xFFFF7A6E)
-    val Amber = Color(0xFFFFB547)
-    val Blue = Color(0xFF5AAEFF)
-    val BlueLine = Color(0xFF24384A)
-    val BlueCard = Color(0xFF10141A)
-    val BlueAvatar = Color(0xFF18304A)
-    val Teal = Color(0xFF3FD6C6)
-    val TealLine = Color(0xFF1E3B38)
-    val TealFill = Color(0xFF2A8C82)
-    val Violet = Color(0xFFB69AFF)
-    val VioletLine = Color(0xFF33294A)
-    val RedLine = Color(0xFF6A2A22)
-    val RedCard = Color(0xFF170F0D)
+    val Red: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.warn
+    val RedText: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.warn
+    val Amber: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.skyeText
+    val Blue: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.c1
+    val BlueLine: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
+    val BlueCard: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.panel
+    val BlueAvatar: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.iconBg
+    val Teal: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.c3
+    val TealLine: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
+    val TealFill: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.c3
+    val Violet: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.sleep
+    val VioletLine: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.edge
+    val RedLine: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.warn
+    val RedCard: Color get() = com.jarvis.app.ui.skye.SkyePrefs.palette.warnBg
 
     /** The canvas's cut corners: top-left and bottom-right. */
     fun chamfer(cut: Dp = 12.dp): androidx.compose.ui.graphics.Shape =

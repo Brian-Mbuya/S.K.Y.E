@@ -344,9 +344,15 @@ object ChatRead {
         val low = line.text.lowercase(Locale.ROOT)
         val sent = sentAt(line, now)
         val convoLow = line.convoTitle.lowercase(Locale.ROOT)
+        // The line just before, from the same person (2026-12-02, EB1/CS/23: "Tell the students to send the assignment here
+        // tooedna4@gmail.com", then three minutes later "submit today"): the work and where it goes are said there.
+        val prev = history.lastOrNull { it.convo == line.convo && it.at < line.at && line.at - it.at <= 20 * 60_000L && it.sender == line.sender }
+        val prevLow = prev?.text?.lowercase(Locale.ROOT).orEmpty()
         val unit =
             MessageReader.unitIn(spaced(low), units)
                 ?: MessageReader.unitIn(spaced(convoLow), units)
+                ?: MessageReader.unitIn(spaced(prevLow), units)
+                ?: unitByEmail(listOf(line.text, prev?.text.orEmpty()), history, units)
                 ?: history
                     .filter { it.convo == line.convo && it.at <= line.at && line.at - it.at <= 12 * 3_600_000L }
                     .asReversed()
@@ -354,7 +360,8 @@ object ChatRead {
                 ?: return null
         val groupish = "group" in convoLow || "group" in low || PRESENTING.containsMatchIn(low)
         val work = if (groupish) "group project" else "assignment"
-        val workSaid = WORK.containsMatchIn(low) || "group work" in convoLow || "project" in convoLow
+        val workSaid = WORK.containsMatchIn(low) || "group work" in convoLow || "project" in convoLow || WORK.containsMatchIn(prevLow)
+        val sendTo = EMAIL.find(line.text)?.value ?: prev?.text?.let { EMAIL.find(it)?.value }
         val future = { at: LocalDateTime -> at.isAfter(now.toLocalDateTime()) }
 
         // Presentations (or the work) start next week: the unit's first class then.
@@ -368,7 +375,7 @@ object ChatRead {
             val time = clock(line.text, sent)
             if (date != null || time != null) {
                 val at = (date ?: sent.toLocalDate()).atTime(time ?: LocalTime.of(23, 59))
-                return Due(unit, work, at, final = true, why = "said due in ${line.convoTitle.take(40)}").takeIf { future(at) }
+                return Due(unit, work, at, final = true, why = (sendTo?.let { "send to $it · " } ?: "") + "said due in ${line.convoTitle.take(40)}").takeIf { future(at) }
             }
         }
         // A timeline the thread just set: "Let's set timelines…" then "9pm it is".
@@ -382,6 +389,26 @@ object ChatRead {
         }
         return null
     }
+
+    private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+
+    /**
+     * The unit whose lecturer the address belongs to: "tooedna4@gmail.com" and, days before in the same chat, "COSC 451 …
+     * edna saf: Good evening. We will have our class…". A name of four letters or more said beside a unit, inside the
+     * address. Null when no line ties a name to one unit.
+     */
+    fun unitByEmail(texts: List<String>, history: List<MessageReader.Line>, units: Set<String>): String? {
+        val local = texts.firstNotNullOfOrNull { EMAIL.find(it)?.value }?.substringBefore('@')?.lowercase(Locale.ROOT)?.filter { it.isLetter() } ?: return null
+        val found = history.asReversed().mapNotNull { h ->
+            val hl = h.text.lowercase(Locale.ROOT)
+            val unit = MessageReader.unitIn(spaced(hl), units) ?: return@mapNotNull null
+            val names = Regex("""[a-z]{4,}""").findAll(hl).map { it.value }.filter { it in local && it !in NOT_NAMES }.toList()
+            if (names.isEmpty()) null else unit
+        }.distinct()
+        return found.singleOrNull()
+    }
+
+    private val NOT_NAMES = setOf("class", "mail", "gmail", "cosc", "meet", "join", "link", "link", "student", "students", "assignment", "send", "here", "today")
 
     /** "cosc434" → "cosc 434", so a code written without its space is still his unit. */
     private fun spaced(low: String): String = low.replace(Regex("""\b([a-z]{3,4})(\d{3})\b"""), "$1 $2")
@@ -429,6 +456,8 @@ object ChatRead {
                     .trimEnd(',')
                     .lowercase(Locale.ROOT)
                     .removeSuffix(" for")
+                    // "COSC 482 and end of semester project documentation" read "open the and end of…" (2026-12-03).
+                    .replace(Regex("""^(?:and|for|of|the|&)\s+"""), "")
                     .ifBlank { "a file" }
             return Posted(unit, what, WORKISH.containsMatchIn(low))
         }

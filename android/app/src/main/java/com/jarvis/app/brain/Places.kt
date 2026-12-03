@@ -31,7 +31,10 @@ object PlaceDwell {
      */
     fun dwellFor(basis: String?, motion: Pair<String, Long>?): Long =
         when {
-            basis == "print" || basis == "wifi" || basis == "wifi+spot" -> WIFI_DWELL_MS
+            // A network he is joined to is quick; access points only seen (a print) hold like a spot (2026-12-01: prints
+            // flipped HOME between three nearby places in minutes).
+            basis == "wifi" || basis == "wifi+spot" -> WIFI_DWELL_MS
+            basis == "print" -> DWELL_MS
             motion?.first == "STATIONARY" -> STILL_DWELL_MS
             else -> DWELL_MS
         }
@@ -244,6 +247,33 @@ object VenueBook {
  * Pure Kotlin except for the one call that reads the OS.
  */
 object PlaceResolver {
+    /**
+     * His named spots, and where the phone learned a place from its Wi-Fi (2026-12-02, Brian: "combine both, gps and wifi, gps
+     * is obviously more accurate but the internet has the name of the place"): a place a network names (the hostel, the gym)
+     * gets its GPS point from the sharp fixes taken there, and from then on GPS can say it too. A spot he named wins.
+     */
+    fun withLearned(spots: List<NamedSpot>, learned: List<NamedSpot>): List<NamedSpot> =
+        spots + learned.filter { l -> spots.none { it.place.equals(l.place, ignoreCase = true) } }
+
+    /**
+     * His word, placed (2026-12-02, found on the test phone): "I'm at the gym" saves where the gym is only when a sharp fix
+     * is in hand that second, and often none is (the GPS was asleep), so the gym stayed a word. A tick within half an hour of
+     * his word, standing still, with a fix taken after it and sharp to [SAID_FIX_M], saves the spot then. Not where one of
+     * his spots for that place already covers the point.
+     */
+    fun saidSpot(said: Pair<String, Long>?, fix: Sensors.Fix?, moving: Boolean, spots: List<NamedSpot>, nowMs: Long): NamedSpot? {
+        val (place, saidAt) = said ?: return null
+        if (fix == null || moving || nowMs - saidAt !in 0..SAID_TEACH_MS) return null
+        if (fix.accuracyM !in 1..SAID_FIX_M || fix.atMillis < saidAt - 2 * 60_000L || nowMs - fix.atMillis > 10 * 60_000L) return null
+        if (spots.any { it.place.equals(place, ignoreCase = true) && Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= it.radiusM + 50 }) return null
+        // Inside another of his places (home, say), the word and the point disagree: keep the word, save no point.
+        if (spots.any { !it.place.equals(place, ignoreCase = true) && Geo.distanceM(fix.lat, fix.lon, it.lat, it.lon) <= it.radiusM }) return null
+        return NamedSpot(label = "${place.lowercase().replace('_', ' ')} · you said", lat = fix.lat, lon = fix.lon, radiusM = 80, place = place)
+    }
+
+    const val SAID_TEACH_MS = 30 * 60_000L
+    const val SAID_FIX_M = 40
+
     /** How long a Wi-Fi has to be around before it is worth asking about. */
     const val DWELL_MINUTES = 30L
 
@@ -307,7 +337,12 @@ object PlaceResolver {
                     spots
                         .map { it to Geo.distanceM(fix!!.lat, fix.lon, it.lat, it.lon) }
                         .filter { (spot, d) -> d <= spot.radiusM + fix!!.accuracyM.coerceAtMost(50) }
-                val nearest = hits.minByOrNull { it.second }
+                // A fix inside two of his places, one within the other (the library inside campus), is in the smaller one:
+                // the nearest centre is not enough, campus's centre can be nearer than the library's (2026-11-24, 16:18:
+                // at the library, the spot said CAMPUS for an hour and a half, and Skye called him free).
+                // A place whose centre lies inside another of his places is inside it (his library on campus, both r=150).
+                val inner = hits.filter { (sp, d) -> d <= sp.radiusM && hits.any { (o, _) -> o.place != sp.place && Geo.distanceM(sp.lat, sp.lon, o.lat, o.lon) <= o.radiusM } }
+                val nearest = inner.minByOrNull { it.second } ?: hits.minByOrNull { it.second }
                 // Where he already is holds while the fix cannot tell it from the nearer one: his library and gym are
                 // 120 m apart, and a ±50 m fix wandering 70 m made a gym visit out of an afternoon of reading (2026-10-12).
                 val stay = lastPlace?.let { (p, _) -> hits.filter { it.first.place.equals(p, ignoreCase = true) }.minByOrNull { it.second } }

@@ -99,8 +99,9 @@ object Recommendations {
                 Recommendation(
                     id = "rec:${i.id}",
                     scope = scope,
-                    title = cut(i.title, TITLE_MAX),
-                    why = cut(i.body.ifBlank { i.why.firstOrNull().orEmpty() }, WHY_MAX),
+                    // Whole, never cut with "…" (2026-12-01, Brian: "every message can be read fully").
+                    title = i.title,
+                    why = i.body.ifBlank { i.why.firstOrNull().orEmpty() },
                     evidence = ev,
                     certainty = if (guess) Certainty.GUESS else Certainty.CERTAIN,
                     severity = (i.level - 1).coerceIn(0, 3),
@@ -118,8 +119,8 @@ object Recommendations {
                     Recommendation(
                         id = "rec:money-tip:${tip.take(24).hashCode()}",
                         scope = RecScope.MONEY,
-                        title = cut(tip.substringBefore(". ").substringBefore(", "), TITLE_MAX),
-                        why = cut(tip, WHY_MAX),
+                        title = tip.substringBefore(". ").let { if (it.length < tip.length) "$it." else it },
+                        why = tip.substringAfter(". ", "").trim(),
                         evidence = listOf("M-PESA ${m.sampleDays} DAYS"),
                         certainty = sure,
                         severity = 1,

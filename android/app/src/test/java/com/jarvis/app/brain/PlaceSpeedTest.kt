@@ -13,7 +13,8 @@ class PlaceSpeedTest {
 
     @Test
     fun `a new place shows sooner when he has stopped or the wifi says so, five minutes only while moving`() {
-        assertEquals(90_000L, PlaceDwell.dwellFor("print", "WALKING" to t0))
+        // A print (access points only seen) holds like a spot since 2026-12-01: prints flipped three nearby places.
+        assertEquals(300_000L, PlaceDwell.dwellFor("print", "WALKING" to t0))
         assertEquals(90_000L, PlaceDwell.dwellFor("wifi", null))
         assertEquals(120_000L, PlaceDwell.dwellFor("spot", "STATIONARY" to t0))
         assertEquals(300_000L, PlaceDwell.dwellFor("spot", "WALKING" to t0))
@@ -71,6 +72,8 @@ class PlaceSpeedTest {
         assertEquals("LIBRARY", WifiPrints.over(null, "LIBRARY", t0)!!.place)
         assertEquals("HOME", WifiPrints.over(ResolvedPlace("HOME", "you said", t0), "LIBRARY", t0)!!.place)
         assertEquals("CAMPUS", WifiPrints.over(ResolvedPlace("CAMPUS", "wifi", t0), "LIBRARY", t0)!!.place)
+        // A sharp fix at home is not overruled by prints that say another place across town (2026-12-02).
+        assertEquals("HOME", WifiPrints.over(ResolvedPlace("HOME", "spot", t0), "HOSTEL", t0)!!.place)
         val learned = WifiPrints.learn(WifiPrints.learn(emptyMap(), "GYM", listOf("x")), "GYM", listOf("x", "y"))
         assertEquals(mapOf("x" to 2, "y" to 1), learned["GYM"])
     }

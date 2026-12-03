@@ -131,7 +131,10 @@ object MessageIntel {
                 ScheduleChange.Kind.EVENT -> Kind.EXTRA
             }
             val action = if (c.kind == ScheduleChange.Kind.ASSESSMENT) Action.ASSESSMENT else Action.SCHEDULE_CHANGE
-            out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, c.time?.let { LocalDateTime.of(c.date, it) }, c.venue, source.take(60), c.confidence)
+            // A CAT with a date and no hour is that day (2026-11-24: "Cosc 464 cat 2nd dec" became "CAT/test Wednesday ·
+            // no due date yet", its date dropped because only a time made an `at`, and the plan read it as tomorrow).
+            val cAt = c.time?.let { LocalDateTime.of(c.date, it) } ?: if (c.kind == ScheduleChange.Kind.ASSESSMENT) LocalDateTime.of(c.date, LocalTime.of(8, 0)) else null
+            out += Notice(kind, action, c.unit, c.headline.removeSuffix("?"), c.excerpt, cAt, c.venue, source.take(60), c.confidence)
         }
 
         // 1b) Every class in a span ("no classes this week"): one card per class, as a listing's are (2026-10-27).
@@ -209,7 +212,10 @@ object MessageIntel {
         // 6) A hard deadline / form — a reminder at the time.
         if (DEADLINE.containsMatchIn(low) && parsed?.time != null && out.none { it.action == Action.REMINDER }) {
             val clock = at?.toLocalTime()?.let { " by " + "%02d:%02d".format(it.hour, it.minute) } ?: ""
-            out += Notice(Kind.DEADLINE, Action.REMINDER, unit, deadlineLabel(low) + clock, trim(text), at, null, source.take(60), 0.6, link = LINK.find(text)?.value, leadMinutes = DEADLINE_LEAD_MINUTES)
+            // Named by its unit or its chat, never a bare "Deadline by 20:00" (2026-11-25: one sat in Tasks with nothing to say what).
+            val label = deadlineLabel(low)
+            val whose = if (label != "Deadline") null else (unit ?: source.trim().take(28).ifBlank { null })
+            out += Notice(Kind.DEADLINE, Action.REMINDER, unit, (whose?.let { "$it — deadline" } ?: label) + clock, trim(text), at, null, source.take(60), 0.6, link = LINK.find(text)?.value, leadMinutes = DEADLINE_LEAD_MINUTES)
         }
 
         return out.distinctBy { it.kind to it.unit }.sortedByDescending { it.confidence }

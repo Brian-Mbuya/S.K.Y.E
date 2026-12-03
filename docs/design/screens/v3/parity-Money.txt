@@ -1,0 +1,49 @@
+Money: 15/63 literal items on screen
+  missing Money-03 NEXT MONEY · FRI
+  missing Money-08 MONEY IS OFF
+  missing Money-09 Skye can't see your money yet
+  missing Money-10 Turn on money notifications and Skye works out what is safe to spend each day — from M-Pesa and bank alerts, on this phone.
+  missing Money-12 Reads only money alerts you allow
+  missing Money-14 Never your PIN, chats or SMS inbox
+  missing Money-16 Nothing leaves this phone
+  missing Money-17 TURN ON MONEY
+  missing Money-18 Only use cash? Tell Skye what you spend instead
+  missing Money-25 What is left of your weekly budget, minus anything set aside, split over the 4 days left (today included). Savings and money you moved don't count as spending. A loan that repays itself is taken off your next money, not today's.
+  missing Money-32 This week 1,760 of 2,600 ✎ Runs out Saturday at this pace.
+  missing Money-35 COMING UP & SAVINGS
+  missing Money-36 Data bundle
+  missing Money-37 · Mon 23
+  missing Money-38 ~250
+  missing Money-40 · Fri
+  missing Money-42 M-Shwari
+  missing Money-43 · +500 Tue
+  missing Money-44 6,200
+  missing Money-47 SKYE · ASKED ONCE, REMEMBERED
+  missing Money-48 You sent
+  missing Money-49 K. Kamau
+  missing Money-50 money twice this week. Is that spending, or moving money?
+  missing Money-51 Spending
+  missing Money-52 Moving money
+  missing Money-53 WHO YOU PAY · THIS WEEK
+  missing Money-66 SKYE
+  missing Money-67 Set aside 250 for Monday's data?
+  missing Money-68 SET ASIDE
+  missing Money-70 250 set aside. Safe to spend is now KSh 190.
+  missing Money-71 Undo
+  missing Money-72 Campus Cafeteria
+  missing Money-73 Data · 08:15
+  missing Money-74 Hide how
+  missing Money-76 Jane W.
+  missing Money-77 K. Kamau
+  missing Money-78 KSh 190
+  missing Money-80 Pochi la Biashara · 09:40
+  missing Money-81 Pochi la Biashara · 6 times · usually evenings
+  missing Money-82 Savings · not spending
+  missing Money-83 Sent · 2 times
+  missing Money-84 Sent · Skye will ask
+  missing Money-85 Sent · moving money
+  missing Money-86 Sent · moving money, not counted
+  missing Money-87 Sent · spending
+  missing Money-88 TODAY · THU 19
+  missing Money-89 Till · 12:05
+  missing Money-90 Till · 3 times · around lunch

@@ -124,7 +124,9 @@ object Headlines {
                 // A class that ended earlier today is next week's; one running now is now.
                 if (!endsAt.isAfter(now)) continue
                 seen += slot.id
-                out += Commitment(kind = Commitment.Kind.CLASS, title = slot.courseCode, start = day.atTime(start).atZone(zone), end = endsAt, venue = slot.venue)
+                // An event read from a chat carries its change's id ("event:82"), so a clash card can take it off his day
+                // (2026-12-01: "Kept COSC 472. Skye declined the other." moved nothing, and the clash came back).
+                out += Commitment(kind = Commitment.Kind.CLASS, title = slot.courseCode, start = day.atTime(start).atZone(zone), end = endsAt, venue = slot.venue, key = slot.id.takeIf { it.startsWith("event:") })
             }
         }
         return out
@@ -166,7 +168,8 @@ object Headlines {
                 Commitment(
                     kind = Commitment.Kind.REMINDER,
                     // An online class's Meet link rides in the words; the row shows the words.
-                    title = com.jarvis.app.brain.Links.strip(it.title),
+                    // "due tomorrow" in a reminder's words is said as its date, the way Tasks says it (v3 T1).
+                    title = com.jarvis.app.brain.DueLabel.absolutise(com.jarvis.app.brain.Links.strip(it.title), Instant.ofEpochMilli(it.fireAt).atZone(now.zone), now),
                     start = Instant.ofEpochMilli(it.fireAt).atZone(now.zone),
                     end = null,
                     venue = null,

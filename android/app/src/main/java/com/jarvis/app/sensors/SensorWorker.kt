@@ -67,6 +67,8 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     override suspend fun doWork(): Result {
         val startedAt = System.currentTimeMillis()
+        // Every tick: a listener Android unbound (TECNO's battery manager) is asked back (v3 T2).
+        JarvisNotificationListener.rebind(applicationContext)
         return try {
             TICK.withLock { tick() }
         } finally {
@@ -217,6 +219,9 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 EventLog.record(container.database, EventType.TASK_SKIPPED, t.id, mapOf("why" to "misread message"), outcome = "deleted", at = nowMs)
             }
         }
+        // Everything below is what Brian said about HIS week (church, Rotaract, his gym plan, his sleep): only on his own
+        // build, never a stranger's phone (2026-12-01, fresh-phone run planned "Gym 15:00 · free after class" on day 1).
+        if (com.jarvis.app.BuildConfig.SERVER_URL.isBlank()) return
         runCatching {
             val prefs = applicationContext.getSharedPreferences("jarvis_seeds", Context.MODE_PRIVATE)
             val routineNow = store.routine.first()
@@ -325,55 +330,34 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private class Sensed(val previousPlace: Pair<String, Long>?, val place: String?)
 
+    /** The fix this tick goes by, and how he is moving. */
+    private class FixRead(val fix: Sensors.Fix?, val motion: Pair<String, Long>?, val moving: Boolean, val looking: Boolean)
+
+    /** What the place readers said before the five-minute hold. */
+    private class PlaceRead(
+        val wifi: String?,
+        val wifiPlaces: Map<String, String>,
+        val sensed: com.jarvis.app.brain.ResolvedPlace?,
+        val seen: Sensors.WifiSeen?,
+        val prints: Map<String, Map<String, Int>>,
+    )
+
+    /**
+     * Where he is, in phases (2026-12-02): this was one function of 17,794 code units, past what ART will compile, so it
+     * ran interpreted on every tick ("Method exceeds compiler instruction limit" in the test phone's log). Each phase is
+     * small on purpose; keep new reads in the phase they belong to (CLAUDE.md, "Hot methods stay compilable").
+     */
     private suspend fun sensePlace(container: AppContainer, now: Instant, nowMs: Long, reading: BatteryReading?): Sensed {
         val store = container.sensors
-        val db = container.database
         val previousPlace = store.lastPlace.first()
-        // A class close enough to matter gets one fresh fix — and so does a last
-        // fix too rough or too old to name a building (2026-09-23: the place
-        // flickered all afternoon on ±2.3 km cell guesses). Otherwise the OS's last
-        // known one is enough and costs nothing. A nearly flat phone is spared.
-        val known = if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) Sensors.lastLocation(applicationContext) else null
-        // Eight minutes, not twenty (2026-10-29, Brian: "location takes too long to update").
-        // Sooner while he is moving or using the phone, and sharper while he moves (2026-11-04, "update faster").
-        val motion = runCatching { store.motion.first() }.getOrNull()
-        val moving = com.jarvis.app.brain.PlaceDwell.moving(motion, nowMs)
-        val looking = (applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive == true
-        val poor = com.jarvis.app.brain.PlaceDwell.wantsFix(known?.accuracyM, known?.atMillis, nowMs, looking, moving)
-        val spare = reading?.let { it.pct >= 15 || it.charging } ?: true
-        val wantFresh = store.isEnabled(Sensor.PLACE) && spare && (classNear(db, ZonedDateTime.now()) || poor)
-        val fix =
-            if (store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)) {
-                if (wantFresh) Sensors.freshLocation(applicationContext, moving = moving) else known
-            } else null
-        if (store.isEnabled(Sensor.LOCATION) && fix != null) {
-            queue(container, "location", "location", fix.features(nowMs), now)
-        }
+        val read = senseFix(container, now, nowMs, reading)
+        learnFromFix(container, read, nowMs)
         if (!store.isEnabled(Sensor.PLACE)) return Sensed(previousPlace, null)
-        // The Wi-Fi name he named, then a spot he named, then recent history.
-        // The name is looked up and forgotten; the category is what is published.
-        val wifi = Sensors.currentSsid(applicationContext)
-        val wifiPlaces = store.places.first()
-        var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
-        // The access points around him know the room where a fix sits at ±100 m (WifiPrints).
-        val seen = runCatching { Sensors.wifiSeen(applicationContext, ask = moving || looking) }.getOrNull()
-        val prints = com.jarvis.app.brain.WifiPrints.read(applicationContext)
-        sensed = com.jarvis.app.brain.WifiPrints.over(sensed, seen?.let { com.jarvis.app.brain.WifiPrints.match(prints, it.connected, it.around) }, nowMs)
-        // None of his places, or only a public network that reaches here: ask the map what is at this point
-        // (OpenStreetMap: the gym, the library, the church), keep it as his place, and read again (2026-10-11).
-        if (fix != null && fix.accuracyM in 1..PlaceResolver.SPOT_ACCURACY_M && nowMs - fix.atMillis <= 10 * 60_000L &&
-            (sensed == null || (sensed.basis == "wifi" && sensed.place.uppercase() !in PlaceResolver.PRIVATE_NETWORKS))
-        ) {
-            runCatching {
-                com.jarvis.app.places.OsmPlaces.at(com.jarvis.app.places.OsmPlaces.near(applicationContext, fix.lat, fix.lon, nowMs), fix.lat, fix.lon, fix.accuracyM)
-            }.getOrNull()?.takeIf { poi -> sensed == null || poi.kind != sensed!!.place }?.let { poi ->
-                store.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else minOf(60, (com.jarvis.app.brain.World.kind(poi.kind)?.reachM ?: 60) + 10), place = poi.kind))
-                EventLog.record(db, EventType.PLACE_NAMED, poi.kind, mapOf("label" to poi.name, "via" to "openstreetmap"), at = nowMs)
-                sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, store.spots.first(), previousPlace)
-            }
-        }
+        val placeRead = readPlace(container, read, previousPlace, nowMs)
+        refreshOutings(container, nowMs)
         // A spot passed on the way is not an arrival: it counts once held for five minutes (PlaceDwell).
-        val dwellMs = com.jarvis.app.brain.PlaceDwell.dwellFor(sensed?.basis, motion)
+        val sensed = placeRead.sensed
+        val dwellMs = com.jarvis.app.brain.PlaceDwell.dwellFor(sensed?.basis, read.motion)
         val dwell = com.jarvis.app.brain.PlaceDwell.step(previousPlace?.first, runCatching { store.pendingPlace.first() }.getOrNull(), sensed, nowMs, dwellMs)
         runCatching { store.setPendingPlace(dwell.pending) }
         if (dwell.holding) {
@@ -381,16 +365,122 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             dwell.pending?.let { enqueueAfter(applicationContext, (it.second + dwellMs - nowMs).coerceAtLeast(0L) + 10_000L) }
             return Sensed(previousPlace, previousPlace?.first)
         }
-        val resolved = sensed
-        val place = resolved?.place
-        // Held here and not moving: these access points are this place's (never learned from their own reading).
-        if (place != null && resolved.basis != "print" && resolved.basis != "history" && !moving && seen != null) {
-            runCatching { com.jarvis.app.brain.WifiPrints.write(applicationContext, com.jarvis.app.brain.WifiPrints.learn(prints, place, listOfNotNull(seen.connected) + seen.around)) }
-        }
+        learnAtPlace(container, read, placeRead, nowMs)
         // Arrived when first seen there, not when it became sure.
-        val arrivedAt = dwell.since
+        recordPlace(container, now, nowMs, sensed, previousPlace, dwell.since, read.fix)
+        candidatesAndTrips(container, placeRead, read.fix, nowMs)
+        // Predictions are made and judged after the context is built (PredictionLedger, below).
+        return Sensed(previousPlace, sensed?.place)
+    }
+
+    private suspend fun senseFix(container: AppContainer, now: Instant, nowMs: Long, reading: BatteryReading?): FixRead {
+        val store = container.sensors
+        // A class close enough to matter gets one fresh fix — and so does a last
+        // fix too rough or too old to name a building (2026-09-23: the place
+        // flickered all afternoon on ±2.3 km cell guesses). Otherwise the OS's last
+        // known one is enough and costs nothing. A nearly flat phone is spared.
+        val located = store.isEnabled(Sensor.LOCATION) || store.isEnabled(Sensor.PLACE)
+        val known = if (located) Sensors.lastLocation(applicationContext) else null
+        // Eight minutes, not twenty (2026-10-29, Brian: "location takes too long to update").
+        // Sooner while he is moving or using the phone, and sharper while he moves (2026-11-04, "update faster").
+        val motion = runCatching { store.motion.first() }.getOrNull()
+        val moving = com.jarvis.app.brain.PlaceDwell.moving(motion, nowMs)
+        val looking = (applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive == true
+        val poor = com.jarvis.app.brain.PlaceDwell.wantsFix(known?.accuracyM, known?.atMillis, nowMs, looking, moving)
+        val spare = reading?.let { it.pct >= 15 || it.charging } ?: true
+        val wantFresh = store.isEnabled(Sensor.PLACE) && spare && (classNear(container.database, ZonedDateTime.now()) || poor)
+        val fix = if (!located) null else if (wantFresh) Sensors.freshLocation(applicationContext, moving = moving) else known
+        if (store.isEnabled(Sensor.LOCATION) && fix != null) {
+            queue(container, "location", "location", fix.features(nowMs), now)
+        }
+        return FixRead(fix, motion, moving, looking)
+    }
+
+    /** What a fix teaches before the place is read: a building a class or meeting named, and the place he said he is at. */
+    private suspend fun learnFromFix(container: AppContainer, read: FixRead, nowMs: Long) {
+        val fix = read.fix ?: return
+        val store = container.sensors
+        val db = container.database
+        // A building learned from being there while a class or meeting named it (VenueLearner, 2026-12-02).
+        runCatching {
+            val today = ZonedDateTime.now().toLocalDate()
+            val classes = com.jarvis.app.brain.ScheduleEngine.today(
+                com.jarvis.app.brain.ClassChanges.apply(db.academicDao().slots(), today, db.scheduleChangeDao().accepted(today.toString())), ZonedDateTime.now(),
+            ).mapNotNull { s -> s.venue?.let { com.jarvis.app.brain.VenueLearner.OnNow(it, s.start.toInstant().toEpochMilli(), s.end.toInstant().toEpochMilli()) } }
+            val meetings = db.reminderDao().upcoming(nowMs - 60 * 60_000L).mapNotNull { r -> com.jarvis.app.brain.VenueLearner.venueOf(r.title)?.let { com.jarvis.app.brain.VenueLearner.OnNow(it, r.fireAt, r.fireAt + 60 * 60_000L) } }
+            com.jarvis.app.brain.VenueLearner.sampleFor(classes + meetings, fix.lat, fix.lon, fix.accuracyM, nowMs)?.let { b ->
+                com.jarvis.app.brain.VenueLearner.learn(applicationContext, b, fix.lat, fix.lon, store.spots.first())?.let { spot ->
+                    store.addSpot(spot)
+                    EventLog.record(db, EventType.PLACE_NAMED, spot.label, mapOf("from" to "a class or meeting there", "lat" to spot.lat, "lon" to spot.lon), at = nowMs)
+                }
+            }
+        }
+        // "I'm at X" said before the GPS had a fix: the first sharp, still fix after it places X.
+        runCatching {
+            PlaceResolver.saidSpot(store.manualPlace.first(), fix, read.moving, store.spots.first(), nowMs)?.let { spot ->
+                store.addSpot(spot)
+                EventLog.record(db, EventType.PLACE_NAMED, spot.place, mapOf("from" to "you said", "lat" to spot.lat, "lon" to spot.lon), at = nowMs)
+            }
+        }
+    }
+
+    /** The Wi-Fi name he named, then a spot he named, then recent history; the access points; the map where nothing of his covers it. */
+    private suspend fun readPlace(container: AppContainer, read: FixRead, previousPlace: Pair<String, Long>?, nowMs: Long): PlaceRead {
+        val store = container.sensors
+        val fix = read.fix
+        // The name is looked up and forgotten; the category is what is published.
+        val wifi = Sensors.currentSsid(applicationContext)
+        val wifiPlaces = store.places.first()
+        var sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, PlaceResolver.withLearned(store.spots.first(), store.learnedPlaces()), previousPlace)
+        // The access points around him know the room where a fix sits at ±100 m (WifiPrints).
+        val seen = runCatching { Sensors.wifiSeen(applicationContext, ask = read.moving || read.looking) }.getOrNull()
+        val prints = com.jarvis.app.brain.WifiPrints.read(applicationContext)
+        sensed = com.jarvis.app.brain.WifiPrints.over(sensed, seen?.let { com.jarvis.app.brain.WifiPrints.match(prints, it.connected, it.around) }, nowMs)
+        // None of his places, or only a public network that reaches here: ask the map what is at this point
+        // (OpenStreetMap: the gym, the library, the church), keep it as his place, and read again (2026-10-11).
+        if (fix != null && fix.accuracyM in 1..PlaceResolver.SPOT_ACCURACY_M && nowMs - fix.atMillis <= 10 * 60_000L &&
+            (sensed == null || (sensed.basis == "wifi" && sensed.place.uppercase() !in PlaceResolver.PRIVATE_NETWORKS)) &&
+            nameFromMap(container, fix, sensed, nowMs)
+        ) {
+            sensed = PlaceResolver.resolve(nowMs, wifi, wifiPlaces, fix, PlaceResolver.withLearned(store.spots.first(), store.learnedPlaces()), previousPlace)
+        }
+        return PlaceRead(wifi, wifiPlaces, sensed, seen, prints)
+    }
+
+    /** The map's name for the point he is at, kept as his place. True when one was added. */
+    private suspend fun nameFromMap(container: AppContainer, fix: Sensors.Fix, sensed: com.jarvis.app.brain.ResolvedPlace?, nowMs: Long): Boolean {
+        val poi =
+            runCatching {
+                com.jarvis.app.places.OsmPlaces.at(com.jarvis.app.places.OsmPlaces.near(applicationContext, fix.lat, fix.lon, nowMs), fix.lat, fix.lon, fix.accuracyM)
+            }.getOrNull()?.takeIf { poi -> sensed == null || poi.kind != sensed.place } ?: return false
+        container.sensors.addSpot(NamedSpot(label = poi.name, lat = poi.lat, lon = poi.lon, radiusM = if (poi.kind == "CAMPUS") 150 else minOf(60, (com.jarvis.app.brain.World.kind(poi.kind)?.reachM ?: 60) + 10), place = poi.kind))
+        EventLog.record(container.database, EventType.PLACE_NAMED, poi.kind, mapOf("label" to poi.name, "via" to "openstreetmap"), at = nowMs)
+        return true
+    }
+
+    /** The leisure places around home, for free-time outings (2026-12-01), fetched at most once a week. */
+    private suspend fun refreshOutings(container: AppContainer, nowMs: Long) {
+        runCatching {
+            container.sensors.spots.first().firstOrNull { it.place.equals("HOME", ignoreCase = true) }?.let { home ->
+                container.scope.launch { runCatching { com.jarvis.app.places.Outings.refresh(applicationContext, home.lat, home.lon, nowMs) } }
+            }
+        }
+    }
+
+    /** What being at a place teaches: its access points, its GPS point, a class's room, the map's name, the routes between places. */
+    private suspend fun learnAtPlace(container: AppContainer, read: FixRead, placeRead: PlaceRead, nowMs: Long) {
+        val store = container.sensors
+        val fix = read.fix
+        val resolved = placeRead.sensed
+        val place = resolved?.place
+        val seen = placeRead.seen
+        // Held here and not moving: these access points are this place's (never learned from their own reading).
+        if (place != null && resolved.basis != "print" && resolved.basis != "history" && !read.moving && seen != null) {
+            runCatching { com.jarvis.app.brain.WifiPrints.write(applicationContext, com.jarvis.app.brain.WifiPrints.learn(placeRead.prints, place, listOfNotNull(seen.connected) + seen.around)) }
+        }
         // On a Wi-Fi he named, with a sharp fix: learn where that place is.
-        if (place != null && resolved.basis == "wifi" && fix != null && fix.accuracyM in 1..50 && nowMs - fix.atMillis <= 10 * 60_000L) {
+        // Also when the access points named it (a place with no Wi-Fi of his, the hostel, the gym), with a sharper fix and standing still.
+        if (place != null && fix != null && nowMs - fix.atMillis <= 10 * 60_000L && ((resolved.basis == "wifi" && fix.accuracyM in 1..50) || (resolved.basis == "print" && fix.accuracyM in 1..30 && !read.moving))) {
             runCatching { store.learnPlaceFix(place, fix.lat, fix.lon) }
         }
         if (fix != null) learnVenue(container, fix, place, nowMs)
@@ -406,22 +496,41 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val spots = store.spots.first() + store.learnedPlaces()
             com.jarvis.app.places.RouteBook.fetchMissing(applicationContext, com.jarvis.app.brain.PlaceAreas.nearestPairs(spots).values.toList())
         }
-        if (place != null && resolved.basis != "history") {
-            store.rememberPlace(place, nowMs)
+    }
+
+    /** The place published, logged as a reading, and the change in the event log with how long it took to say. */
+    private suspend fun recordPlace(
+        container: AppContainer,
+        now: Instant,
+        nowMs: Long,
+        resolved: com.jarvis.app.brain.ResolvedPlace?,
+        previousPlace: Pair<String, Long>?,
+        arrivedAt: Long,
+        fix: Sensors.Fix?,
+    ) {
+        val db = container.database
+        val place = resolved?.place ?: return
+        if (resolved.basis != "history") {
+            container.sensors.rememberPlace(place, nowMs)
             val features = JsonObject(mapOf("place" to JsonPrimitive(place)))
             if (arrivedAt < nowMs && previousPlace?.first != place) db.readingDao().put(ReadingRow(source = "place", at = arrivedAt, json = features.toString()))
             db.readingDao().put(ReadingRow(source = "place", at = nowMs, json = features.toString()))
             // The Dell takes a closed list of places: his own (a church, a friend's) go as UNKNOWN, never by name.
             queue(container, "place", "place", JsonObject(mapOf("place" to JsonPrimitive(com.jarvis.app.brain.PlaceAreas.forDell(place)))), now)
         }
-        if (previousPlace?.first != place && place != null) {
+        if (previousPlace?.first != place) {
             // How long HOME took to say it, and how sharp the fix was: the week's review reads these (2026-11-04).
-            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved?.basis, "lag_s" to (nowMs - arrivedAt) / 1000, "accuracy_m" to fix?.accuracyM), at = arrivedAt)
+            EventLog.record(db, EventType.PLACE_CHANGED, place, mapOf("from" to previousPlace?.first, "basis" to resolved.basis, "lag_s" to (nowMs - arrivedAt) / 1000, "accuracy_m" to fix?.accuracyM), at = arrivedAt)
             previousPlace?.first?.let { EventLog.record(db, EventType.LEFT_PLACE, it, mapOf("to" to place), at = arrivedAt) }
             EventLog.record(db, EventType.ARRIVED_PLACE, place, mapOf("from" to previousPlace?.first), at = arrivedAt)
         }
-        // A network he has not named: worth asking about once he has dwelt on it.
-        if (wifi != null && wifi !in wifiPlaces) {
+    }
+
+    /** A network he has not named, worth asking about once he has dwelt on it; and trips, from the place log, for "leave by". */
+    private suspend fun candidatesAndTrips(container: AppContainer, placeRead: PlaceRead, fix: Sensors.Fix?, nowMs: Long) {
+        val db = container.database
+        val wifi = placeRead.wifi
+        if (wifi != null && wifi !in placeRead.wifiPlaces) {
             val existing = db.placeCandidateDao().byName(wifi)
             val row = PlaceResolver.candidate(existing, wifi, fix, nowMs)
             db.placeCandidateDao().put(row)
@@ -429,14 +538,11 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 EventLog.record(db, EventType.PLACE_CANDIDATE, wifi, mapOf("samples" to row.samples), at = nowMs)
             }
         }
-        // Trips, from the place log, for "leave by".
         val after = db.travelDao().lastDepartedAt() ?: 0L
         val log = db.readingDao().since("place", maxOf(after - 4 * 60 * 60_000L, nowMs - 7L * 24 * 60 * 60_000L)).mapNotNull { row ->
             runCatching { kotlinx.serialization.json.Json.parseToJsonElement(row.json) as JsonObject }.getOrNull()?.get("place")?.jsonPrimitive?.content?.let { row.at to it }
         }
         for (trip in TravelTimeEstimator.transitions(log, ZonedDateTime.now().zone, after)) db.travelDao().put(trip)
-        // Predictions are made and judged after the context is built (PredictionLedger, below).
-        return Sensed(previousPlace, place)
     }
 
     /** A class running now, and a sharp fix away from his other places: that is where its room is. */
@@ -795,33 +901,13 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val owed = result.intervention.speaks && !result.notify && com.jarvis.app.brain.Deliveries.owed(db.eventDao().about(intervention.id), intervention.status)
         val delivery =
             com.jarvis.app.brain.Deliveries.decide(result, owed) { policy.weigh(com.jarvis.app.brain.Deliveries.proposal(result.intervention, ctx.assessment)) }
-        // The morning brief is shown once, the first tick he is up (2026-10-15, Brian: "not even a morning brief"): it
-        // was a quiet card the attention policy could hold all morning. Never in class, never while he sleeps.
-        val briefDay = ctx.now.toLocalDate().toString()
-        val briefPrefs = applicationContext.getSharedPreferences("skye_brief", android.content.Context.MODE_PRIVATE)
-        val brief =
-            intervention.type == com.jarvis.app.brain.Intervention.TYPE_BRIEF && !inClass &&
-                ctx.assessment.sleep.value == com.jarvis.app.brain.SleepState.AWAKE && !briefPrefs.getBoolean(briefDay, false)
-        if (brief) briefPrefs.edit().putBoolean(briefDay, true).apply()
-        if (delivery.notify || brief) {
+        // No morning brief and no voice (2026-11-21, the final design): what earns a push is shown, quietly, and buzzes the wrist.
+        if (delivery.notify) {
             // In class the phone stays silent and the wrist carries it (2026-09-25).
             InterventionNotifier.show(applicationContext, result.intervention, quiet = inClass)
             runCatching {
                 val iv = result.intervention
                 container.wrist.onIntervention(iv.title, iv.body, buzz = iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL)
-                // Said out loud (2026-10-20, Brian: "sound out the notifications otherwise what's the voice for"): what needs him,
-                // never in class or a quiet place, never at night. In his earbuds the whole alert; on the speaker its title
-                // only, so a message's words are not read out to the room.
-                val voiceOn = com.jarvis.app.speech.Voice.enabled(applicationContext)
-                val night = ctx.now.hour !in 7..21 || ctx.assessment.sleep.value != com.jarvis.app.brain.SleepState.AWAKE
-                val quiet = inClass || runCatching { com.jarvis.app.notifications.ClassMode.quietNow(applicationContext) }.getOrDefault(false)
-                if (voiceOn && !night && !quiet && iv.urgency >= com.jarvis.app.brain.Urgency.NORMAL && iv.type != com.jarvis.app.brain.Intervention.TYPE_BRIEF) {
-                    val ears = com.jarvis.app.speech.Voice.inEars(applicationContext)
-                    com.jarvis.app.speech.Voice.say(applicationContext, if (ears) com.jarvis.app.brain.Briefing.alert(iv.title, iv.body) else com.jarvis.app.brain.Briefing.alert(iv.title, ""))
-                }
-                // The morning brief, said the first time he is up, whichever alarm woke him (2026-10-20: the Clock app rang
-                // and Skye's brief never spoke). MorningBrief keeps it to once a day and records what was heard.
-                if (brief && voiceOn && !quiet) com.jarvis.app.speech.MorningBrief.deliver(applicationContext as JarvisApp)
             }
         }
         delivery.record?.let { type ->
@@ -911,11 +997,25 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (com.jarvis.app.data.sync.PhoneMemory.settled(applicationContext)) runCatching { container.sensors.signalsOnByDefault() }
                 // Plans made in chats before this build read them (once per build).
                 container.scope.launch { runCatching { com.jarvis.app.ai.ChatPlans.catchUp(applicationContext as com.jarvis.app.JarvisApp) } }
+                runCatching { com.jarvis.app.data.sync.PhoneMemory.restoreMissing(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "week not put back: ${it.message}") }
                 runCatching { com.jarvis.app.data.sync.PhoneMemory.backupIfDue(container, applicationContext, nowMs) }.onFailure { Log.i(TAG, "memory not kept: ${it.message}") }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.i(TAG, "readings queued, server unreachable: ${e.message}")
+        }
+        // Phone-only, so outside the Dell's try: a moved class rings at its new time and the old ring comes down every
+        // tick, Dell or no Dell (2026-12-01: with Tailscale off from Sat to Mon the first failed Dell call skipped this,
+        // and "COSC 472 at 07:00" stayed armed for a class moved to 10:30).
+        container.scope.launch {
+            runCatching { com.jarvis.app.brain.ClassChangeIntake.catchUp(applicationContext as com.jarvis.app.JarvisApp) }
+            runCatching { com.jarvis.app.notifications.MovedClassRings.reconcile(applicationContext as com.jarvis.app.JarvisApp) }
+            // Copies of one reminder go here too, not only after a Dell sync (2026-12-01: one webinar post heard in three
+            // groups rang three times with the Dell unreachable).
+            runCatching {
+                val dao = container.database.reminderDao()
+                com.jarvis.app.notifications.ReminderDedupe.extras(dao.all()).forEach { com.jarvis.app.notifications.LocalReminders.remove(container, applicationContext, it) }
+            }
         }
     }
 
@@ -993,7 +1093,7 @@ class SensorWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val debug =
             JsonObject(
                 mapOf(
-                    "app" to JsonPrimitive(com.jarvis.app.BuildConfig.VERSION_NAME),
+                    "app" to JsonPrimitive(com.jarvis.app.AppVersion.name(applicationContext)),
                     "outboxPending" to JsonPrimitive(runCatching { container.outbox.pendingCount() }.getOrDefault(-1)),
                     "outboxRejections" to kotlinx.serialization.json.JsonArray(container.outbox.lastRejections.map { JsonPrimitive(it) }),
                     "watchLinked" to JsonPrimitive(container.watch.linked),

@@ -42,6 +42,12 @@ class WatchLinkService : Service() {
     /** `adb shell dumpsys activity service com.jarvis.app/.watch.WatchLinkService`: the day as Jarvis sees it ([com.jarvis.app.brain.Dump]), over USB only. */
     override fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
         val app = applicationContext as? JarvisApp ?: return
+        // "export": his months as counts by day and week, for his slides (Export), nothing else.
+        if (args?.contains("export") == true) {
+            runCatching { runBlocking { kotlinx.coroutines.withTimeout(60_000L) { com.jarvis.app.brain.Export.write(app.container, writer) } } }
+                .onFailure { writer.println("export failed: $it") }
+            return
+        }
         runCatching { runBlocking { kotlinx.coroutines.withTimeout(30_000L) { com.jarvis.app.brain.Dump.write(app.container, writer) } } }
             .onFailure { writer.println("dump failed: $it") }
     }
@@ -59,9 +65,27 @@ class WatchLinkService : Service() {
             }
         }
 
+    /**
+     * A Wi-Fi joined or lost is a place changing (2026-12-02, found on the test phone): the hostel and the campus are named by
+     * their networks and have no fence, so walking in waited for the quarter-hour tick. Now it asks for a batched run.
+     */
+    private val wifi =
+        object : android.net.ConnectivityManager.NetworkCallback() {
+            private fun soon() {
+                val app = applicationContext
+                com.jarvis.app.sensors.SensorWorker.enqueueSoon(app, (app as? JarvisApp)?.container?.ticks?.value ?: 0L)
+            }
+            override fun onAvailable(network: android.net.Network) = soon()
+            override fun onLost(network: android.net.Network) = soon()
+        }
+
     override fun onCreate() {
         super.onCreate()
         runCatching { ContextCompat.registerReceiver(this, unlocked, android.content.IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED) }
+        runCatching {
+            val request = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build()
+            getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(request, wifi)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -90,6 +114,7 @@ class WatchLinkService : Service() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(unlocked) }
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(wifi) }
         running = false
         super.onDestroy()
     }

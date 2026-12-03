@@ -166,13 +166,28 @@ object BodySense {
      * never with a night it already gave for another date (a stale record replayed), nor one under two
      * hours (a nap or a glitch, not a night).
      */
-    fun nights(watch: List<SleepNight>, health: List<SleepNight>, phone: List<SleepNight>): List<SleepNight> {
+    fun nights(watch: List<SleepNight>, health: List<SleepNight>, phone: List<SleepNight>, now: java.time.LocalDateTime? = null): List<SleepNight> {
         val byDate = LinkedHashMap<LocalDate, SleepNight>()
         val replayed = watch.groupBy { it.bed to it.wake }.filterValues { it.size > 1 }.keys
-        for (n in watch) if (n.minutes >= 120 && (n.bed to n.wake) !in replayed) byDate[n.date] = n
+        for (n in watch) if (n.minutes >= 120 && (n.bed to n.wake) !in replayed && !stillSyncing(n, now)) byDate[n.date] = n
         for (n in health) byDate[n.date] = n
         for (n in phone) byDate[n.date] = n
-        return byDate.values.sortedBy { it.date }
+        // Tonight is not "last night" before morning (2026-12-01: at 01:58 Body said "last night 2h27", 22:41-01:34,
+        // while he was still up): a night dated today counts from [MORNING] on.
+        return byDate.values.filter { n -> now == null || n.date != now.toLocalDate() || !now.toLocalTime().isBefore(MORNING) }.sortedBy { it.date }
+    }
+
+    /** When a night dated today can be called last night. */
+    val MORNING: LocalTime = LocalTime.of(5, 0)
+
+    /**
+     * A watch night that ended under an hour ago may still be syncing (the 29 Nov night read 22:41-01:34 at 01:58, then
+     * 22:41-03:38 later): it waits until the watch has had an hour to send the rest.
+     */
+    private fun stillSyncing(n: SleepNight, now: java.time.LocalDateTime?): Boolean {
+        if (now == null || n.date != now.toLocalDate()) return false
+        val woke = n.date.atTime(n.wake).let { if (n.wake.isAfter(LocalTime.of(18, 0))) it.minusDays(1) else it }
+        return java.time.Duration.between(woke, now).toMinutes() < 60
     }
 
     /** The middle of the usual: half above, half below. */

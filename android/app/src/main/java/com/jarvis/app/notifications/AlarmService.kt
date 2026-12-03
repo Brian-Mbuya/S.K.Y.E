@@ -84,8 +84,6 @@ class AlarmService : Service() {
                     current?.getStringExtra(ReminderScheduler.EXTRA_ID)?.let { answered(it); log(EventType.REMINDER_DISMISSED, it, emptyMap(), "dismissed"); AlarmTrail.note(this, it, AlarmTrail.DISMISSED) }
                 }
                 stop()
-                // Up, and the alarm off: the day ahead, said once a morning (2026-09-25).
-                if (mode == MODE_WAKE) morningBrief()
             }
             else -> stopSelf()
         }
@@ -138,12 +136,6 @@ class AlarmService : Service() {
         // Finding the phone is not a reminder: it stays out of the reminder answer rate.
         if (mode != MODE_FIND) log(EventType.REMINDER_SHOWN, id, mapOf("mode" to mode, "title" to title))
         if (mode != MODE_FIND) AlarmTrail.note(this, id, AlarmTrail.RANG, if (mode == MODE_WAKE) "wake alarm" else "")
-    }
-
-    private fun morningBrief() {
-        val app = applicationContext as? JarvisApp ?: return
-        // Never in the alarm's way: the brief is its own, after the ring has stopped (Brian's pack, brief 02).
-        runCatching { com.jarvis.app.speech.MorningBrief.deliver(app) }.onFailure { Log.w(TAG, "no morning brief", it) }
     }
 
     private fun log(type: String, id: String, context: Map<String, Any?>, outcome: String? = null) {

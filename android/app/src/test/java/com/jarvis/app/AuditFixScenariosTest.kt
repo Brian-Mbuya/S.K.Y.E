@@ -144,16 +144,6 @@ class AuditFixScenariosTest {
         assertEquals("COSC 435", c.unitCode)
     }
 
-    // --- Today's brief from the bar --------------------------------------------------------------------------
-
-    @Test
-    fun `brief is asked many ways and nothing else is`() {
-        val asks = listOf("brief", "Brief?", "today's brief", "todays brief", "my brief", "the morning brief", "show me today's brief", "read me the brief", "briefing")
-        asks.forEach { assertTrue(it, com.jarvis.app.ai.TodayBrief.ASK.matches(it)) }
-        val not = listOf("brief the team on friday", "buy airtime", "what's next", "brief meeting at 3pm")
-        not.forEach { assertFalse(it, com.jarvis.app.ai.TodayBrief.ASK.matches(it)) }
-    }
-
     // --- A fresh install takes back what the old one learned --------------------------------------------------------
 
     @Test

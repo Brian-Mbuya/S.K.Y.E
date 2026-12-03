@@ -45,7 +45,7 @@ class OfferLearningTest {
         assertFalse("another kind of day is another record", m.avoid("gym", "weekend", 17))
         assertEquals(18, m.preferredHour("gym", "free"))
 
-        val ctx = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45))
+        val ctx = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45)).let { c -> c.copy(routine = c.routine.copy(gymDays = setOf(java.time.DayOfWeek.SATURDAY))) }
         val plain = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = null)).single { it.kind == "gym" }
         assertEquals(17, plain.start.hour)
         val learned = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = null, learned = m)).single { it.kind == "gym" }
@@ -67,7 +67,7 @@ class OfferLearningTest {
     @Test
     fun `a decline everywhere is not offered anywhere it was declined`() {
         val m = OfferLearning.model((0 until 3).flatMap { listOf(decided("gym", 17, OfferLearning.DECLINED, it), decided("gym", 20, OfferLearning.DECLINED, it)) }, nowMs)
-        val ctx = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45))
+        val ctx = Fixtures.context(now, place = "HOME", bedtime = LocalTime.of(23, 45)).let { c -> c.copy(routine = c.routine.copy(gymDays = setOf(java.time.DayOfWeek.SATURDAY))) }
         val s = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = null, learned = m))
         assertTrue(s.none { it.kind == "gym" && (it.start.hour / 3 == 5 || it.start.hour / 3 == 6) })
     }

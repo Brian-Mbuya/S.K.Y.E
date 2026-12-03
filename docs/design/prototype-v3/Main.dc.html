@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skye home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: {{T.bg}}; color: {{T.text}}; font-family: 'Chakra Petch', sans-serif;">
+<div style="position: absolute; inset: 0;"><dc-import name="Frame" theme="{{theme}}" left="BODY" left-href="{{L.body}}" right="TASKS" right-href="{{L.tasks}}" apps-href="{{L.drawer}}" page="{{pageNo}}" hint-size="390px,844px"></dc-import></div>
+
+<div style="position: absolute; left: 40px; right: 40px; top: 40px; bottom: 58px; display: flex; flex-direction: column; gap: 10px;">
+
+<div style="display: flex; justify-content: space-between; align-items: flex-start;">
+<div style="display: flex; flex-direction: column; gap: 4px;">
+<span style="font-size: 42px; font-weight: 600; line-height: 1; letter-spacing: 0.02em;">12:26</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.08em; color: {{T.sub}};">THU 19 NOV · 27° RAIN</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+<a href="{{L.settings}}" aria-label="Settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; {{S.icon}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><rect x="14" y="5" width="4" height="4"></rect><rect x="8" y="15" width="4" height="4"></rect></svg></a>
+</div>
+</div>
+
+<div role="list" aria-label="Where you are and Skye's helpers" style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: -4px;">
+<sc-for list="{{status}}" as="s" hint-placeholder-count="2"><a role="listitem" href="{{s.href}}" aria-label="{{s.aria}}" style="min-height: 30px; padding: 0 9px; display: flex; align-items: center; gap: 6px; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.06em; {{s.style}}"><span style="{{s.dot}}"></span>{{s.label}}</a></sc-for>
+</div>
+
+<div style="position: relative; width: 310px; height: 252px; flex-shrink: 0;">
+<svg width="310" height="252" viewBox="0 0 310 252" role="img" aria-label="{{ringAria}}" style="position: absolute; inset: 0;">
+<circle cx="155" cy="118" r="96" fill="none" stroke="{{T.tick}}" stroke-width="4" stroke-dasharray="1 9.05"></circle>
+<circle cx="155" cy="118" r="66" fill="none" stroke="{{T.tick}}" stroke-width="1" stroke-dasharray="2 5"></circle>
+<circle cx="155" cy="118" r="82" fill="none" stroke="{{T.track}}" stroke-width="4" stroke-dasharray="160.3 999" transform="rotate(-86 155 118)"></circle>
+<circle cx="155" cy="118" r="82" fill="none" stroke="{{T.track}}" stroke-width="4" stroke-dasharray="160.3 999" transform="rotate(34 155 118)"></circle>
+<circle cx="155" cy="118" r="82" fill="none" stroke="{{T.track}}" stroke-width="4" stroke-dasharray="160.3 999" transform="rotate(154 155 118)"></circle>
+<g opacity="{{normalOp}}">
+<circle cx="155" cy="118" r="82" fill="none" stroke="{{T.c1}}" stroke-width="4" stroke-dasharray="53.4 999" transform="rotate(-86 155 118)"></circle>
+<circle cx="155" cy="118" r="82" fill="none" stroke="{{T.c2}}" stroke-width="4" stroke-dasharray="{{moneyDash}}" transform="rotate(34 155 118)"></circle>
+<circle cx="155" cy="118" r="82" fill="none" stroke="{{T.c3}}" stroke-width="4" stroke-dasharray="102.6 999" transform="rotate(154 155 118)"></circle>
+<path d="M226 77 L248 55 L306 55" fill="none" stroke="{{T.c1}}" stroke-width="1" stroke-opacity="0.7"></path>
+<path d="M84 77 L62 55 L4 55" fill="none" stroke="{{T.c3}}" stroke-width="1" stroke-opacity="0.7"></path>
+<path d="M155 200 L155 222" fill="none" stroke="{{T.c2}}" stroke-width="1" stroke-opacity="0.7"></path>
+<rect x="223" y="74" width="6" height="6" fill="{{T.c1}}"></rect>
+<rect x="81" y="74" width="6" height="6" fill="{{T.c3}}"></rect>
+<rect x="152" y="197" width="6" height="6" fill="{{T.c2}}"></rect>
+</g>
+<g opacity="{{learnOp}}"><circle cx="155" cy="118" r="89" fill="none" stroke="{{T.skye}}" stroke-width="2" stroke-dasharray="239.7 999" transform="rotate(-90 155 118)"></circle></g>
+</svg>
+<sc-if value="{{showCallouts}}" hint-placeholder-val="{{true}}">
+<a href="{{L.tasks}}" aria-label="Tasks: 2 of 6 done. Open Tasks" style="position: absolute; right: 0; top: 6px; width: 84px; height: 46px; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; text-decoration: none; color: {{T.text}};"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: {{T.k1}};">TASKS</span><span style="font-size: 16px; font-weight: 600; line-height: 1.2;">2 of 6</span></a>
+<a href="{{L.body}}" aria-label="Body: 7 hours 11 minutes sleep. Open Body" style="position: absolute; left: 0; top: 6px; width: 84px; height: 46px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; text-decoration: none; color: {{T.text}};"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: {{T.k3}};">BODY</span><span style="font-size: 16px; font-weight: 600; line-height: 1.2;">7h 11m</span></a>
+<a href="{{L.money}}" aria-label="{{moneyAria}}" style="position: absolute; left: 80px; top: 222px; width: 150px; height: 30px; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; color: {{T.text}};"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: {{T.k2}};">MONEY</span><span style="font-size: 16px; font-weight: 600;">{{safe}}</span></a>
+</sc-if>
+<button onClick="{{nextView}}" aria-label="{{viewAria}}" style="position: absolute; left: 85px; top: 48px; width: 140px; height: 140px; border-radius: 50%; background: transparent; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: {{T.text}}; cursor: pointer; font-family: 'Chakra Petch', sans-serif;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: {{view.kick}};">{{view.kicker}}</span>
+<span style="font-size: 22px; font-weight: 600; line-height: 1.1;">{{view.big}}</span>
+<span style="max-width: 118px; font-size: 12px; line-height: 1.3; color: {{T.sub}};">{{view.sub}}</span>
+<span style="display: flex; gap: 4px; padding-top: 4px; opacity: {{dotsOp}};"><span style="{{d0}}"></span><span style="{{d1}}"></span><span style="{{d2}}"></span></span>
+</button>
+</div>
+
+<sc-if value="{{showBrief}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; gap: 10px; align-items: flex-start;">
+<span style="margin-top: 5px; width: 8px; height: 8px; flex-shrink: 0; background: {{T.skye}}; transform: rotate(45deg); box-shadow: 0 0 6px {{T.skye}};"></span>
+<span style="display: flex; flex-direction: column; gap: 3px;"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.skyeText}};">SKYE · MIDDAY · NEXT 17:00</span><span style="font-size: 15px; line-height: 1.45;">{{brief}}</span></span>
+</div>
+</sc-if>
+
+<sc-if value="{{hasCard}}" hint-placeholder-val="{{true}}">
+<div style="{{S.tipEdge}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 10px 14px; {{S.tipFill}}">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.skyeText}};; margin-bottom: -4px;">{{card.kicker}}</span>
+<div style="display: flex; align-items: center; gap: 8px;">
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;"><span style="font-size: 16px; font-weight: 600;">{{card.title}}</span><span style="font-size: 12px; color: {{T.sub}};">{{card.source}}</span></span>
+<sc-if value="{{card.canAct}}" hint-placeholder-val="{{true}}"><button onClick="{{card.act}}" style="height: 40px; padding: 0 16px; border: 0; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; {{S.skyeBtn}}">{{card.action}}</button></sc-if>
+<button onClick="{{dismiss}}" aria-label="{{card.closeAria}}" style="width: 40px; height: 40px; background: transparent; border: 0; color: {{T.skyeText}}; font-size: 20px; cursor: pointer;">{{card.closeGlyph}}</button>
+</div>
+<sc-if value="{{card.choosing}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 6px;">
+<button onClick="{{pickA}}" style="min-height: 44px; padding: 0 12px; border: 0; cursor: pointer; text-align: left; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Go to “They GRADUATED with impact”</button>
+<button onClick="{{pickB}}" style="min-height: 44px; padding: 0 12px; border: 0; cursor: pointer; text-align: left; font-family: 'Chakra Petch', sans-serif; font-size: 14px; {{S.choice}}">Go to “Join us this fellowship”</button>
+</div>
+</sc-if>
+<sc-if value="{{card.done}}" hint-placeholder-val="{{false}}"><span style="display: flex; align-items: center; gap: 10px; font-size: 14px; color: {{T.sub}};">{{card.doneText}}<button onClick="{{undo}}" style="height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: 'Chakra Petch', sans-serif; font-size: 14px; font-weight: 600; text-decoration: underline; color: {{T.accentText}};">Undo</button></span></sc-if>
+<sc-if value="{{card.showWhy}}" hint-placeholder-val="{{true}}"><button onClick="{{toggleWhy}}" aria-expanded="{{why}}" style="align-self: flex-start; height: 26px; padding: 0; background: transparent; border: 0; font-family: 'Chakra Petch', sans-serif; font-size: 13px; font-weight: 600; color: {{T.skyeText}}; text-decoration: underline; cursor: pointer;">{{whyLabel}}</button></sc-if>
+<sc-if value="{{whyOpen}}" hint-placeholder-val="{{false}}"><span style="font-size: 13px; line-height: 1.45; color: {{T.sub}};">{{card.why}}</span></sc-if>
+</div></div>
+</sc-if>
+
+<sc-if value="{{calm}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; padding: 0 2px;">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: {{T.sub}}; padding-bottom: 4px;">UP NEXT</span>
+<sc-for list="{{upNext}}" as="u" hint-placeholder-count="3">
+<a href="{{u.href}}" style="min-height: 40px; display: flex; align-items: center; gap: 12px; border-top: 1px solid {{T.edge}}; text-decoration: none; color: {{T.text}};"><span style="width: 44px; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{T.sub}};">{{u.time}}</span><span style="{{u.sw}}"></span><span style="flex: 1; font-size: 15px;">{{u.what}}</span></a>
+</sc-for>
+</div>
+</sc-if>
+
+<div style="flex: 1;"></div>
+
+<a href="{{L.tell}}" aria-label="Tell Skye about a change in your plans" style="text-decoration: none; {{S.edge}}"><span style="height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 14px; {{S.fill}}">
+<span style="flex: 1; font-size: 15px; color: {{T.sub}};">Tell Skye about a change…</span>
+<span style="width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; {{S.skyeBtn}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
+</span></a>
+
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); justify-items: center;">
+<sc-for list="{{dock}}" as="a" hint-placeholder-count="5">
+<button aria-label="{{a.name}}" style="width: 56px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; background: transparent; border: 0; cursor: pointer; color: {{T.sub}}; font-family: 'Chakra Petch', sans-serif; font-size: 11px;">
+<span style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; {{S.icon}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="miter" aria-hidden="true"><path d="{{a.d}}"></path></svg></span>{{a.name}}
+</button>
+</sc-for>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"phase":{"editor":"enum","options":["learned","learning"],"default":"learned"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { step: 0, clash: 'closed', aside: false, why: false, view: 0 }; }
+renderVals() {
+const theme = this.props.theme ?? 'light';
+const dark = theme === 'dark';
+const learning = (this.props.phase ?? 'learned') === 'learning';
+const T = dark
+? { bg: '#060709', text: '#F2F4F7', sub: '#A2AAB5', edge: '#25282E', panel: 'rgba(14,16,20,0.9)', accentText: '#FF8A3D', skye: '#FF6A13', skyeText: '#FF8A3D', onSkye: '#0B0B0D', c1: '#E9EDF2', c2: '#FF6A13', c3: '#FFB26B', k1: '#E9EDF2', k2: '#FF8A3D', k3: '#FFB26B', track: '#1E2126', tick: 'rgba(255,106,19,0.22)', tipEdge: 'rgba(255,106,19,0.7)', tipBg: 'rgba(30,14,5,0.94)', iconBg: '#121418', iconFg: '#FF8A3D', dotOff: '#3A3F47', choice: '#1B1F26' }
+: { bg: '#EBF0F7', text: '#0E1B2C', sub: '#4A5A70', edge: '#C6D2E4', panel: '#FFFFFF', accentText: '#1747C2', skye: '#FF6A13', skyeText: '#A54200', onSkye: '#0E1B2C', c1: '#1F5EFF', c2: '#FF6A13', c3: '#253B66', k1: '#1747C2', k2: '#A54200', k3: '#253B66', track: '#DCE4F0', tick: 'rgba(31,94,255,0.2)', tipEdge: 'rgba(255,106,19,0.75)', tipBg: '#FFFFFF', iconBg: '#E8EFFC', iconFg: '#1747C2', dotOff: '#C9D6EA', choice: '#FFFFFF' };
+const cut = (n) => 'clip-path: polygon(' + n + 'px 0, 100% 0, 100% calc(100% - ' + n + 'px), calc(100% - ' + n + 'px) 100%, 0 100%, 0 ' + n + 'px);';
+const S = {
+edge: 'display: block; padding: 1px; background: ' + T.edge + '; ' + cut(10),
+fill: 'background: ' + T.panel + '; ' + cut(10),
+tipEdge: 'padding: 1px; background: ' + T.tipEdge + '; ' + cut(12),
+tipFill: 'background: ' + T.tipBg + '; ' + cut(12),
+skyeBtn: 'background: ' + T.skye + '; color: ' + T.onSkye + '; ' + cut(8),
+icon: 'background: ' + T.iconBg + '; color: ' + T.iconFg + '; ' + cut(9),
+choice: 'background: ' + T.choice + '; color: ' + T.text + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(8)
+};
+const sfx = dark ? 'Dark' : '';
+const L = { body: 'Body' + sfx + '.dc.html', tasks: 'Tasks' + sfx + '.dc.html', money: 'Money' + sfx + '.dc.html', drawer: 'AppDrawer' + sfx + '.dc.html', tell: 'TellSkye' + sfx + '.dc.html', settings: 'Settings' + sfx + '.dc.html' };
+const St = this.state;
+const safeNum = 210;
+const safe = 'KSh ' + safeNum;
+const views = learning
+? [{ kicker: 'SKYE IS LEARNING', big: 'Day 3', sub: 'of your first week', kick: T.skyeText, dot: T.skye }]
+: [
+{ kicker: 'YOUR DAY', big: 'Leave 12:48', sub: 'COSC 435 · 12 min walk', kick: T.k1, dot: T.c1 },
+{ kicker: 'YOUR MONEY', big: safe, sub: 'safe today · 840 left this week', kick: T.k2, dot: T.c2 },
+{ kicker: 'YOUR BODY', big: '7h 11m', sub: 'slept · 2,140 steps so far', kick: T.k3, dot: T.c3 }
+];
+const v = Math.min(St.view, views.length - 1);
+const view = views[v];
+const dot = (k) => 'width: ' + (k === v ? '14px' : '5px') + '; height: 3px; background: ' + (k === v ? (views[k] || views[0]).dot : T.dotOff) + ';';
+const sw = (c) => 'width: 7px; height: 7px; flex-shrink: 0; background: ' + c + ';';
+const keptName = St.clash === 'a' ? 'They GRADUATED with impact' : 'Join us this fellowship';
+const cards = [
+{
+kicker: learning ? 'SKYE · NEEDS YOU' : 'SKYE · NEEDS YOU · 1 OF 2',
+title: St.clash === 'a' || St.clash === 'b' ? 'Clash solved' : 'Two events clash at 19:00',
+action: St.clash === 'open' ? 'CLOSE' : 'PICK ONE',
+canAct: St.clash === 'closed' || St.clash === 'open',
+act: () => this.setState({ clash: St.clash === 'open' ? 'closed' : 'open' }),
+choosing: St.clash === 'open',
+done: St.clash === 'a' || St.clash === 'b',
+doneText: 'Kept “' + keptName + '”. Skye declined the other.',
+showWhy: St.clash === 'closed',
+why: 'Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks.',
+source: 'From your calendar',
+closeGlyph: St.clash === 'a' || St.clash === 'b' ? '›' : '×', closeAria: St.clash === 'a' || St.clash === 'b' ? 'Next' : 'Not now'
+},
+{
+kicker: 'SKYE · MONEY HEADS-UP · 2 OF 2',
+title: St.aside ? 'Daily cap on: KSh 210' : 'At this pace, money runs out Saturday',
+source: 'From M-Pesa · 1,760 of 2,600 spent',
+action: 'CAP AT 210/DAY', canAct: !St.aside, act: () => this.setState({ aside: true }),
+choosing: false, done: St.aside, doneText: 'Skye warns you when today passes 210.',
+showWhy: !St.aside,
+why: 'You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan.',
+closeGlyph: St.aside ? '›' : '×', closeAria: St.aside ? 'Next' : 'Not now'
+}
+];
+const visible = learning ? cards.slice(0, 1) : cards;
+const card = visible[St.step];
+const calm = !card;
+const brief = learning
+? 'I’m still learning your week — day 3 of 7. Clashes and deadlines already work.'
+: calm
+? 'You’re clear. Rain on the walk — take an umbrella.'
+: 'Rain on the walk — take an umbrella. Gym after class.';
+return {
+theme: theme, pageNo: 1, T: T, S: S, L: L,
+status: [
+{ label: 'HOSTEL', aria: 'Location: at your hostel since 11:40', on: true },
+{ label: 'P4 · OFF', aria: 'P4 deep brain is off. Last ran at 06:10. Skye still works on the phone.', on: false }
+].map(s => ({ label: s.label, aria: s.aria, href: s.href || L.settings, style: 'color: ' + (s.on ? T.text : T.sub) + '; background: ' + T.panel + '; box-shadow: inset 0 0 0 1px ' + T.edge + '; ' + cut(6), dot: 'width: 6px; height: 6px; background: ' + (s.on ? T.c3 : T.dotOff) + ';' })),
+normalOp: learning ? 0 : 1, learnOp: learning ? 1 : 0, showCallouts: !learning,
+moneyDash: 0.68 * 160.3 + ' 999',
+safe: safe, moneyAria: 'Money: ' + safe + ' safe to spend today. Open Money',
+ringAria: learning ? 'Skye is learning, day 3 of 7' : 'Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent',
+view: view, d0: dot(0), d1: dot(1), d2: dot(2), dotsOp: learning ? 0 : 1,
+viewAria: view.kicker.toLowerCase() + ': ' + view.big + ', ' + view.sub + (learning ? '' : '. Tap for the next one.'),
+nextView: () => this.setState({ view: (v + 1) % views.length }),
+brief: brief, showBrief: !(card && card.choosing),
+hasCard: !calm, calm: calm, card: card || cards[0],
+why: St.why, whyOpen: St.why && !!card && card.showWhy, whyLabel: St.why ? 'Hide' : 'Why?',
+toggleWhy: () => this.setState({ why: !St.why }),
+pickA: () => this.setState({ clash: 'a' }), pickB: () => this.setState({ clash: 'b' }),
+undo: () => this.setState(St.step === 0 ? { clash: 'closed' } : { aside: false }),
+dismiss: () => this.setState({ step: St.step + 1, why: false }),
+upNext: [
+{ time: '13:00', what: 'COSC 435 · BSL303', href: L.tasks, sw: sw(T.c1) },
+{ time: '16:45', what: 'Gym · Upper A · 1 of 6 done', href: L.body, sw: sw(T.c3) },
+{ time: 'FRI', what: 'Next money comes in · loan repays itself', href: L.money, sw: sw(T.c2) }
+],
+dock: [
+{ name: 'Phone', d: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4h-2A16 16 0 0 1 3 6V4z' },
+{ name: 'Messages', d: 'M4 5h16v11H9l-5 4z' },
+{ name: 'Camera', d: 'M4 8h4l2-3h4l2 3h4v11H4zM9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0' },
+{ name: 'Browser', d: 'M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0M3.5 12h17M12 3.5c3 3.5 3 13.5 0 17M12 3.5c-3 3.5-3 13.5 0 17' },
+{ name: 'Files', d: 'M3 6h7l2 2h9v11H3z' }
+]
+};
+}
+}
+</script>
+</body>
+</html>

@@ -275,7 +275,9 @@ re-litigate them:
   `ContextEngine`'s phases and `SensorWorker`'s tick phases small (each well under 10,000 code units);
   new reads go in the phase they belong to. `ContextEngine.build` is main-safe. One-shot ticks use KEEP
   plus a rerun, never REPLACE, and run one at a time. A baseline profile (`src/main/baseline-prof.txt`,
-  all of `com.jarvis.app`) ships in every APK.
+  all of `com.jarvis.app`) ships in every APK. Since 2026-12-02 CI checks it: `scripts/method_sizes.sh` fails the
+  build when any `com.jarvis.app` method passes 9,000 code units (three had crept past 10,000: the place step, the
+  day's rules, message reading).
 - **Jarvis installs its own updates (2026-09-29).** The OTA is a PackageInstaller session; once Jarvis is
   its own installer of record, Android 12+ updates it with no dialog (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
   By itself only on charge, screen off, not in class, nothing ringing within 30 min, once per version

@@ -64,6 +64,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     if settings.scheduler_enabled:
+        # Every model call and background job, written down (app.p4log, 2026-12-01).
+        from app import p4log
+
+        p4log.install()
         await start_scheduler(settings)
     try:
         yield

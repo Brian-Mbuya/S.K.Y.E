@@ -74,6 +74,11 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
 
+      - name: Hot methods stay compilable
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          bash ../scripts/method_sizes.sh "$apk"
+
       - name: Create verified release manifest
         run: |
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
@@ -112,11 +117,11 @@ jobs:
         run: |
           if ! gh release view android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create android-latest --repo "$GITHUB_REPOSITORY" --prerelease \
-              --title "Jarvis Android latest" --notes "Private wireless Android release."
+              --title "Skye nightly (automatic builds)" --notes "Automatic builds from main for over-the-air updates. For the beta, use the latest Skye release."
           fi
           gh release upload android-latest jarvis-unsigned.apk version.json \
             --repo "$GITHUB_REPOSITORY" --clobber
           if [ -f skye.apk ]; then gh release upload android-latest skye.apk --repo "$GITHUB_REPOSITORY" --clobber; fi
           gh release edit android-latest --repo "$GITHUB_REPOSITORY" --prerelease \
-            --title "Jarvis Android $VERSION_NAME" \
-            --notes "Built from $GITHUB_SHA at $PUBLISHED_AT."
+            --title "Skye nightly $VERSION_NAME (automatic build)" \
+            --notes "Automatic build from $GITHUB_SHA at $PUBLISHED_AT, for over-the-air updates. For the beta, use the latest Skye release."

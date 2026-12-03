@@ -90,4 +90,16 @@ class HardPlacesTest {
         val network = (1..32).map { near(home, rnd.nextDouble(0.0, 90.0), 100, 0L, rnd) }
         assertEquals(listOf("HOME"), run(start, network, 15 * 60_000L, "HOME"))
     }
+
+    /** 2026-11-24, 16:18: at the library (inside campus, both r=150) a ±20 m fix nearer campus's centre said CAMPUS. */
+    @Test
+    fun `a fix inside the library on campus is the library, not campus`() {
+        val lib = NamedSpot("library", -0.3191, 37.6572, 150, "LIBRARY")
+        val uni = NamedSpot("CHUKA UNI", -0.3200, 37.6560, 400, "CAMPUS")
+        val now = 1_000_000_000L
+        // 60 m from the library's centre, towards campus's centre.
+        val fix = Sensors.Fix(-0.31950, 37.65676, 20, now - 30_000L, "fused")
+        val r = PlaceResolver.resolve(now, null, emptyMap(), fix, listOf(uni, lib), "LIBRARY" to now - 600_000L)
+        assertEquals("LIBRARY", r?.place)
+    }
 }

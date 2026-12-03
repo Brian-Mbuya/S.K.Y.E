@@ -158,7 +158,8 @@ class FilmCooperation(private val bands: Map<Pair<String, Int>, Tally>, private 
             return when {
                 rate >= 0.4 -> FilmSlots.MAX_A_WEEK
                 rate >= 0.2 -> 4
-                else -> 2
+                // Three, not two (2026-12-02, Brian: two days and no film heard of): an ignored offer may never have been seen.
+                else -> 3
             }
         }
 

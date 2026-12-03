@@ -165,6 +165,50 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * "Gym at 5", "gym tomorrow", "move gym to 17:00": the gym session itself on that day at that time, with its workout and
+     * its ring, never a reminder called "gym" (2026-12-02, Brian: "i still can't move gym or say i want gym tomorrow or at 5
+     * without it being just a reminder"). Null when the line is not about the gym or names no day or time.
+     */
+    private suspend fun gymAt(text: String, context: Context): String? {
+        if (!GYM_LINE.containsMatchIn(text)) return null
+        val now = ZonedDateTime.now(zone)
+        val today = now.toLocalDate()
+        val parsed = CaptureParser.parse(text, today) ?: return null
+        if (parsed.date == null && parsed.time == null) return null
+        val routine = container.sensors.routine.first()
+        var time = parsed.time ?: routine.gymStart ?: LocalTime.of(17, 0)
+        // "at 5" with no am/pm is the evening: nobody trains at 5 in the morning by default.
+        if (time.hour in 1..6 && !Regex("""(?i)\b(am|a\.m\.|asubuhi|morning)\b""").containsMatchIn(text)) time = time.plusHours(12)
+        var day = parsed.date ?: today
+        if (parsed.date == null && !day.atTime(time).atZone(zone).isAfter(now)) day = day.plusDays(1)
+        val start = day.atTime(time).atZone(zone)
+        val minutes = com.jarvis.app.brain.DayTick.gymMinutes(container, now.toInstant().toEpochMilli(), routine.gymMinutes)
+        val slots = runCatching { container.database.academicDao().slots() }.getOrDefault(emptyList())
+        val planned = runCatching { com.jarvis.app.sensors.RoutinePlanner.day(routine, slots, day, zone, today = today) }.getOrDefault(emptyList()).any { it.key == "gym" }
+        if (planned) {
+            // A gym day of his plan: its block moves, with its workout.
+            com.jarvis.app.brain.PlanMoves.move(context.applicationContext, day, "gym", time)
+            com.jarvis.app.brain.HandMoved.mark(context.applicationContext, day, "gym")
+        } else {
+            // Any other day: the gym taken onto that day, as a taken offer is (Body carries the next workout), its old ring down.
+            val app = context.applicationContext
+            val old = com.jarvis.app.brain.DayOptimizer.picks(app, day).filter { it.kind == "gym" }
+            val rows = runCatching { container.database.reminderDao().all() }.getOrDefault(emptyList())
+            // One gym a day: the one there (a club session, an offer he took) is replaced, its ring with it.
+            for (p in old) {
+                rows.filter { com.jarvis.app.brain.DayOptimizer.pickFor(listOf(p), it) != null }.forEach { LocalReminders.remove(container, app, it) }
+                com.jarvis.app.brain.DayOptimizer.untake(app, day, p.id)
+            }
+            com.jarvis.app.brain.DayOptimizer.take(app, com.jarvis.app.brain.DayOptimizer.Suggestion("gym:You:$day", "gym", "Gym", "GYM", start, start.plusMinutes(minutes), "you asked for it", 1.0))
+            if (start.isAfter(now.plusMinutes(5))) LocalReminders.add(container, app, "Gym · gym", start)
+            com.jarvis.app.brain.HandMoved.mark(app, day, "pick:gym:gym")
+        }
+        com.jarvis.app.brain.EventLog.record(container.database, com.jarvis.app.brain.EventType.RHYTHM_ADJUST, "gym:$day", mapOf("to" to time.toString(), "via" to "bar"), outcome = "moved")
+        com.jarvis.app.sensors.SensorWorker.enqueue(context.applicationContext)
+        return "Gym " + whenLabel(start, now) + "."
+    }
+
     private suspend fun commitLine(context: Context, text: String, capture: com.jarvis.app.capture.Capture?) {
         // His yes to "Skip your classes until …?": each class gets his Skip, as from its card.
         pendingSkip?.let { days ->
@@ -180,16 +224,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = CaptureUiState(text = typed)
             return
         }
-        // "brief", "today's brief": the day's brief at any hour (Brian, 2026-10-27).
-        if (com.jarvis.app.ai.TodayBrief.ASK.matches(text)) {
-            val said =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val b = com.jarvis.app.ai.TodayBrief.morning(container.appContext, container.context.build(ZonedDateTime.now(zone)))
-                        b.text + "\n— " + com.jarvis.app.ai.TodayBrief.byLine(b.by)
-                    }.getOrElse { "No brief could be made just now (${it.javaClass.simpleName})." }
-                }
-            _state.value = CaptureUiState(text = typed, asked = text, answer = said)
+        // The gym at a day or time he names is the gym session, moved or taken, never a reminder named gym (2026-12-02).
+        withContext(Dispatchers.IO) { runCatching { gymAt(text, context) }.getOrNull() }?.let { said ->
+            _state.value = CaptureUiState(text = typed, saved = said)
             return
         }
         // A social line — thanks, how are you, I'm tired, good night — answered at once in J.A.R.V.I.S.'s manner, from his own
@@ -914,11 +951,14 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         }
         val day = e.fromDate ?: e.date ?: now.toLocalDate()
         val event =
-            runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList())
+            // His accepted events, and a "maybe" still waiting (2026-11-24, "i can't edit the with Tracy at 2pm"): moving a
+            // maybe is his yes to it at the new time.
+            (runCatching { db.scheduleChangeDao().accepted(day.toString()) }.getOrDefault(emptyList()) + runCatching { db.scheduleChangeDao().proposed() }.getOrDefault(emptyList()))
                 .filter { it.kind == com.jarvis.app.brain.ScheduleChange.Kind.EVENT.name && it.date == day.toString() }
                 .firstOrNull { c -> words.any { w -> com.jarvis.app.brain.ClassChanges.eventName(c).lowercase(Locale.ROOT).contains(w) || c.unit.lowercase(Locale.ROOT).contains(w) } }
         if (event != null) {
             val at = System.currentTimeMillis()
+            if (event.status != com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED) db.scheduleChangeDao().decide(event.id, com.jarvis.app.data.local.ScheduleChangeRow.ACCEPTED, at)
             val id =
                 db.scheduleChangeDao().put(
                     com.jarvis.app.data.local.ScheduleChangeRow(
@@ -975,6 +1015,9 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private val WAKE_WORDS = Regex("""\b(?:wake|alarm)\b""", RegexOption.IGNORE_CASE)
+
+        /** A line about the gym session itself: "gym at 5", "move gym to 17:00", "I want gym tomorrow"; not "gym bag", "gym fees". */
+        private val GYM_LINE = Regex("""(?i)\b(gym|workout|training)\b(?!\s+(bag|fees?|shoes|membership|clothes|card))""")
 
         /** "what's next", "next", "status": a command that is really a question. */
         private val NEXT_ASK = Regex("""^\s*(?:what'?s|whats)\s+(?:next|on|up)\b|^\s*(?:next|status|today|tomorrow)\s*\??\s*$""", RegexOption.IGNORE_CASE)

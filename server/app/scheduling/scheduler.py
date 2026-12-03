@@ -14,6 +14,8 @@ firing.
 
 from __future__ import annotations
 
+from typing import Any
+
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
@@ -40,6 +42,18 @@ logger = logging.getLogger(__name__)
 
 _scheduler: AsyncIOScheduler | None = None
 
+
+
+def _logged(name: str, fn: Any) -> Any:
+    """A background job, written to the P4 log with its time and outcome ([app.p4log], 2026-12-01)."""
+    from app import p4log
+
+    async def run(*args: Any, **kwargs: Any) -> Any:
+        async with p4log.job(name):
+            return await fn(*args, **kwargs)
+
+    run.__name__ = getattr(fn, "__name__", name)
+    return run
 
 async def _tick(settings: Settings, *, reconcile: bool = False) -> None:
     try:
@@ -324,7 +338,7 @@ async def start_scheduler(settings: Settings) -> None:
     )
     if settings.proactive_enabled:
         scheduler.add_job(
-            _proactive_tick,
+            _logged("proactive", _proactive_tick),
             IntervalTrigger(seconds=settings.proactive_interval_seconds),
             args=[settings],
             id="proactive_tick",
@@ -333,7 +347,7 @@ async def start_scheduler(settings: Settings) -> None:
         )
     if settings.job_worker_enabled:
         scheduler.add_job(
-            _job_tick,
+            _logged("job", _job_tick),
             IntervalTrigger(seconds=settings.job_worker_interval_seconds),
             args=[settings],
             id="command_job_tick",
@@ -343,7 +357,7 @@ async def start_scheduler(settings: Settings) -> None:
     # Not optional and not behind a flag: it is the enforcement half of a
     # consent the user already gave.
     scheduler.add_job(
-        _retention_tick,
+        _logged("retention", _retention_tick),
         IntervalTrigger(seconds=settings.retention_interval_seconds),
         args=[settings],
         id="retention_tick",
@@ -351,7 +365,7 @@ async def start_scheduler(settings: Settings) -> None:
         max_instances=1,
     )
     scheduler.add_job(
-        _mobility_tick,
+        _logged("mobility", _mobility_tick),
         IntervalTrigger(seconds=settings.mobility_interval_seconds),
         args=[settings],
         id="mobility_tick",
@@ -361,7 +375,7 @@ async def start_scheduler(settings: Settings) -> None:
     # His queued days for the P4: a minute after start (the guardian brings Ollama up first),
     # then every six hours while the Dell is on (Brief v2, settled decision 1).
     scheduler.add_job(
-        _reflect_tick,
+        _logged("reflect", _reflect_tick),
         IntervalTrigger(hours=settings.reflect_interval_hours),
         args=[settings],
         id="reflect_tick",
@@ -372,7 +386,7 @@ async def start_scheduler(settings: Settings) -> None:
     # And Sunday evening, his time, for the week (his answer, 14 Oct): the same tick, so the
     # week's days are read first and the heat check holds.
     scheduler.add_job(
-        _reflect_tick,
+        _logged("reflect", _reflect_tick),
         CronTrigger(day_of_week="sun", hour=19, minute=5, timezone="Africa/Nairobi"),
         args=[settings],
         id="reflect_week",
@@ -380,7 +394,7 @@ async def start_scheduler(settings: Settings) -> None:
         max_instances=1,
     )
     scheduler.add_job(
-        _world_tick,
+        _logged("world", _world_tick),
         IntervalTrigger(hours=3),
         args=[settings],
         id="world_tick",
@@ -389,7 +403,7 @@ async def start_scheduler(settings: Settings) -> None:
         next_run_time=datetime.now(UTC) + timedelta(seconds=150),
     )
     scheduler.add_job(
-        _films_catalog_tick,
+        _logged("films_catalog", _films_catalog_tick),
         IntervalTrigger(hours=6),
         args=[settings],
         id="films_catalog_tick",
@@ -398,7 +412,7 @@ async def start_scheduler(settings: Settings) -> None:
         next_run_time=datetime.now(UTC) + timedelta(seconds=300),
     )
     scheduler.add_job(
-        _films_judge_tick,
+        _logged("films_judge", _films_judge_tick),
         IntervalTrigger(minutes=30),
         args=[settings],
         id="films_judge_tick",
@@ -406,7 +420,7 @@ async def start_scheduler(settings: Settings) -> None:
         max_instances=1,
     )
     scheduler.add_job(
-        _trial_tick,
+        _logged("trial", _trial_tick),
         CronTrigger(hour=3, minute=30, timezone="Africa/Nairobi"),
         args=[settings],
         id="trial_tick",
@@ -415,7 +429,7 @@ async def start_scheduler(settings: Settings) -> None:
         next_run_time=datetime.now(UTC) + timedelta(seconds=240),
     )
     scheduler.add_job(
-        _warm_tick,
+        _logged("warm", _warm_tick),
         IntervalTrigger(minutes=10),
         args=[settings],
         id="warm_tick",

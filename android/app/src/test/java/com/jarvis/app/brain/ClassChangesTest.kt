@@ -152,4 +152,36 @@ class ClassChangesTest {
         // No clock known: the old card.
         assertEquals(Urgency.NORMAL, InterventionEngine.forChange(venue).urgency)
     }
+
+    /** 2026-11-24, his class chat at 15:29: "We might have cosc 434 physically at 4pm, stay tuned for details!" */
+    @Test
+    fun `we might have a class physically at a time is that class, today`() {
+        val tue = ClassChanges.detect("EB1/CS/23", "We might have cosc 434 physically at 4pm, stay tuned for details!", slots, monday.plusDays(1))!!
+        assertEquals(ScheduleChange.Kind.EXTRA, tue.kind)
+        assertEquals("COSC 434", tue.unit)
+        assertEquals(LocalTime.of(16, 0), tue.time)
+        assertEquals(monday.plusDays(1), tue.date)
+        // On its own day it is the class moved to that time.
+        val mon = detect("We might have cosc 434 physically at 4pm, stay tuned for details!")!!
+        assertEquals(ScheduleChange.Kind.MOVED, mon.kind)
+        assertEquals(monday, mon.date)
+    }
+
+    /** 2026-11-24, 21:59 in his class chat: the rep's line with a second sentence after it. */
+    @Test
+    fun `the rep's line with more after it is still the class at that time`() {
+        val c = ClassChanges.detect("EB1/CS/23", "COSC 434 Kesho 8am. Get ready to present your group project", slots, monday.minusDays(1))!!
+        assertEquals(ScheduleChange.Kind.MOVED, c.kind)
+        assertEquals("COSC 434", c.unit)
+        assertEquals(monday, c.date)
+        assertEquals(LocalTime.of(8, 0), c.time)
+    }
+
+    /** 2026-11-24, 17:30: "Cosc 464 cat 2nd dec" is a CAT on Wed 2 Dec. */
+    @Test
+    fun `a CAT with a date keeps its date`() {
+        val c = detect("Cosc 434 cat 2nd dec")!!
+        assertEquals(ScheduleChange.Kind.ASSESSMENT, c.kind)
+        assertEquals(LocalDate.of(2026, 12, 2), c.date)
+    }
 }

@@ -15,7 +15,11 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.sensorStore by preferencesDataStore(name = "sensors")
+private val Context.sensorStore by preferencesDataStore(
+    name = "sensors",
+    // A file half-written when the phone died (seen 2026-11-23: "invalid tag (zero)") starts fresh; never a crash at every open.
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
+)
 
 /**
  * The signals the phone can observe (v5 phase 3, widened 2026-09-20). Each
@@ -286,6 +290,45 @@ class SensorStore(private val context: Context) {
             saved["budget_weekly"]?.toDoubleOrNull()?.let { if (p[weeklyBudgetKey] == null) p[weeklyBudgetKey] = it }
             Sensor.entries.forEach { s -> saved["signal:${s.key}"]?.toBooleanStrictOrNull()?.let { if (p[enabledKey(s)] == null) p[enabledKey(s)] = it } }
         }
+    }
+
+    /**
+     * Put back what a saved copy has and the phone lost (2026-11-25: a store that started fresh on 23 Nov lost his home,
+     * the gym, Hillside, church and Rotaract, so Skye said "PLACE UNKNOWN" at home and never saw him at the gym). Fills
+     * empty keys as [restoreMemory] does, and adds each saved spot with no spot of the same place within 100 m, and each
+     * saved Wi-Fi name not named here. Nothing he named since is changed. Returns how many places came back.
+     */
+    suspend fun mergeMemory(saved: Map<String, String>): Int {
+        restoreMemory(saved)
+        var added = 0
+        context.sensorStore.edit { p ->
+            saved["spots"]?.let { old ->
+                val have = runCatching { JSONArray(p[spotsKey] ?: "[]") }.getOrElse { JSONArray() }
+                val mine = (0 until have.length()).map { have.getJSONObject(it) }
+                val theirs = runCatching { JSONArray(old) }.getOrElse { JSONArray() }
+                for (i in 0 until theirs.length()) {
+                    val o = theirs.getJSONObject(i)
+                    val near = mine.any { m -> m.optString("place") == o.optString("place") && metres(m.optDouble("lat"), m.optDouble("lon"), o.optDouble("lat"), o.optDouble("lon")) < 100.0 }
+                    val same = mine.any { m -> m.optString("label").equals(o.optString("label"), ignoreCase = true) }
+                    if (!near && !same) { have.put(o); added++ }
+                }
+                if (added > 0) p[spotsKey] = have.toString()
+            }
+            saved["places"]?.let { old ->
+                val have = runCatching { JSONObject(p[placesKey] ?: "{}") }.getOrElse { JSONObject() }
+                val theirs = runCatching { JSONObject(old) }.getOrElse { JSONObject() }
+                var n = 0
+                theirs.keys().forEach { k -> if (!have.has(k)) { have.put(k, theirs.getString(k)); n++ } }
+                if (n > 0) { p[placesKey] = have.toString(); added += n }
+            }
+        }
+        return added
+    }
+
+    private fun metres(a: Double, b: Double, c: Double, d: Double): Double {
+        val x = Math.toRadians(d - b) * Math.cos(Math.toRadians((a + c) / 2))
+        val y = Math.toRadians(c - a)
+        return Math.sqrt(x * x + y * y) * 6_371_000.0
     }
 
     /**

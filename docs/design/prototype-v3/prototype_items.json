@@ -1,0 +1,4310 @@
+{
+ "generatedFrom": "docs/design/prototype-v3/*.dc.html",
+ "count": 538,
+ "items": [
+  {
+   "id": "Main-01",
+   "board": "Main",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} left=BODY left-href={{L.body}} right=TASKS right-href={{L.tasks}} apps-href={{L.drawer}} page={{pageNo}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-02",
+   "board": "Main",
+   "kind": "text",
+   "item": "12:26",
+   "literal": true,
+   "mustShow": "12:26"
+  },
+  {
+   "id": "Main-03",
+   "board": "Main",
+   "kind": "text",
+   "item": "THU 19 NOV · 27° RAIN",
+   "literal": true,
+   "mustShow": "THU 19 NOV · 27° RAIN"
+  },
+  {
+   "id": "Main-04",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] Settings — opens L.settings",
+   "literal": true,
+   "mustShow": "Settings"
+  },
+  {
+   "id": "Main-05",
+   "board": "Main",
+   "kind": "list",
+   "item": "repeats over: status",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-06",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] {{s.label}} (label: {{s.aria}}) — opens s.href",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-07",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: showCallouts",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-08",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] TASKS 2 of 6 (label: Tasks: 2 of 6 done. Open Tasks) — opens L.tasks",
+   "literal": true,
+   "mustShow": "TASKS 2 of 6"
+  },
+  {
+   "id": "Main-09",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] BODY 7h 11m (label: Body: 7 hours 11 minutes sleep. Open Body) — opens L.body",
+   "literal": true,
+   "mustShow": "BODY 7h 11m"
+  },
+  {
+   "id": "Main-10",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] MONEY {{safe}} (label: {{moneyAria}}) — opens L.money",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-11",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] {{view.kicker}} {{view.big}} {{view.sub}} (label: {{viewAria}}) — on tap → nextView",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-12",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: showBrief",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-13",
+   "board": "Main",
+   "kind": "text",
+   "item": "SKYE · MIDDAY · NEXT 17:00",
+   "literal": true,
+   "mustShow": "SKYE · MIDDAY · NEXT 17:00"
+  },
+  {
+   "id": "Main-14",
+   "board": "Main",
+   "kind": "text",
+   "item": "{{brief}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-15",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: hasCard",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-16",
+   "board": "Main",
+   "kind": "text",
+   "item": "{{card.kicker}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-17",
+   "board": "Main",
+   "kind": "text",
+   "item": "{{card.title}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-18",
+   "board": "Main",
+   "kind": "text",
+   "item": "{{card.source}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-19",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: card.canAct",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-20",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] {{card.action}} — on tap → card.act",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-21",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] {{card.closeGlyph}} (label: {{card.closeAria}}) — on tap → dismiss",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-22",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: card.choosing",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-23",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] Go to “They GRADUATED with impact” — on tap → pickA",
+   "literal": true,
+   "mustShow": "Go to “They GRADUATED with impact”"
+  },
+  {
+   "id": "Main-24",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] Go to “Join us this fellowship” — on tap → pickB",
+   "literal": true,
+   "mustShow": "Go to “Join us this fellowship”"
+  },
+  {
+   "id": "Main-25",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: card.done",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-26",
+   "board": "Main",
+   "kind": "text",
+   "item": "{{card.doneText}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-27",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undo",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "Main-28",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: card.showWhy",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-29",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] {{whyLabel}} — on tap → toggleWhy",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-30",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: whyOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-31",
+   "board": "Main",
+   "kind": "text",
+   "item": "{{card.why}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-32",
+   "board": "Main",
+   "kind": "state",
+   "item": "shown when: calm",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-33",
+   "board": "Main",
+   "kind": "text",
+   "item": "UP NEXT",
+   "literal": true,
+   "mustShow": "UP NEXT"
+  },
+  {
+   "id": "Main-34",
+   "board": "Main",
+   "kind": "list",
+   "item": "repeats over: upNext",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-35",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] {{u.time}} {{u.what}} — opens u.href",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-36",
+   "board": "Main",
+   "kind": "control",
+   "item": "[link] Tell Skye about a change… (label: Tell Skye about a change in your plans) — opens L.tell",
+   "literal": true,
+   "mustShow": "Tell Skye about a change…"
+  },
+  {
+   "id": "Main-37",
+   "board": "Main",
+   "kind": "list",
+   "item": "repeats over: dock",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-38",
+   "board": "Main",
+   "kind": "control",
+   "item": "[button] {{a.name}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Main-39",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"At this pace, money runs out Saturday\"",
+   "literal": true,
+   "mustShow": "At this pace, money runs out Saturday"
+  },
+  {
+   "id": "Main-40",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"CAP AT 210/DAY\"",
+   "literal": true,
+   "mustShow": "CAP AT 210/DAY"
+  },
+  {
+   "id": "Main-41",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"COSC 435 · 12 min walk\"",
+   "literal": true,
+   "mustShow": "COSC 435 · 12 min walk"
+  },
+  {
+   "id": "Main-42",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"COSC 435 · BSL303\"",
+   "literal": true,
+   "mustShow": "COSC 435 · BSL303"
+  },
+  {
+   "id": "Main-43",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Clash solved\"",
+   "literal": true,
+   "mustShow": "Clash solved"
+  },
+  {
+   "id": "Main-44",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Daily cap on: KSh 210\"",
+   "literal": true,
+   "mustShow": "Daily cap on: KSh 210"
+  },
+  {
+   "id": "Main-45",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"From M-Pesa · 1,760 of 2,600 spent\"",
+   "literal": true,
+   "mustShow": "From M-Pesa · 1,760 of 2,600 spent"
+  },
+  {
+   "id": "Main-46",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"From your calendar\"",
+   "literal": true,
+   "mustShow": "From your calendar"
+  },
+  {
+   "id": "Main-47",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Gym · Upper A · 1 of 6 done\"",
+   "literal": true,
+   "mustShow": "Gym · Upper A · 1 of 6 done"
+  },
+  {
+   "id": "Main-48",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"I’m still learning your week — day 3 of 7. Clashes and deadlines already work.\"",
+   "literal": true,
+   "mustShow": "I’m still learning your week — day 3 of 7. Clashes and deadlines already work."
+  },
+  {
+   "id": "Main-49",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Join us this fellowship\"",
+   "literal": true,
+   "mustShow": "Join us this fellowship"
+  },
+  {
+   "id": "Main-50",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Leave 12:48\"",
+   "literal": true,
+   "mustShow": "Leave 12:48"
+  },
+  {
+   "id": "Main-51",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Location: at your hostel since 11:40\"",
+   "literal": true,
+   "mustShow": "Location: at your hostel since 11:40"
+  },
+  {
+   "id": "Main-52",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"M3 6h7l2 2h9v11H3z\"",
+   "literal": true,
+   "mustShow": "M3 6h7l2 2h9v11H3z"
+  },
+  {
+   "id": "Main-53",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"M4 5h16v11H9l-5 4z\"",
+   "literal": true,
+   "mustShow": "M4 5h16v11H9l-5 4z"
+  },
+  {
+   "id": "Main-54",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"M4 8h4l2-3h4l2 3h4v11H4zM9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0\"",
+   "literal": true,
+   "mustShow": "M4 8h4l2-3h4l2 3h4v11H4zM9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0"
+  },
+  {
+   "id": "Main-55",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4h-2A16 16 0 0 1 3 6V4z\"",
+   "literal": true,
+   "mustShow": "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4h-2A16 16 0 0 1 3 6V4z"
+  },
+  {
+   "id": "Main-56",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Money: \"",
+   "literal": true,
+   "mustShow": "Money:"
+  },
+  {
+   "id": "Main-57",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Next money comes in · loan repays itself\"",
+   "literal": true,
+   "mustShow": "Next money comes in · loan repays itself"
+  },
+  {
+   "id": "Main-58",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Not now\"",
+   "literal": true,
+   "mustShow": "Not now"
+  },
+  {
+   "id": "Main-59",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"P4 deep brain is off. Last ran at 06:10. Skye still works on the phone.\"",
+   "literal": true,
+   "mustShow": "P4 deep brain is off. Last ran at 06:10. Skye still works on the phone."
+  },
+  {
+   "id": "Main-60",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"P4 · OFF\"",
+   "literal": true,
+   "mustShow": "P4 · OFF"
+  },
+  {
+   "id": "Main-61",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"PICK ONE\"",
+   "literal": true,
+   "mustShow": "PICK ONE"
+  },
+  {
+   "id": "Main-62",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Rain on the walk — take an umbrella. Gym after class.\"",
+   "literal": true,
+   "mustShow": "Rain on the walk — take an umbrella. Gym after class."
+  },
+  {
+   "id": "Main-63",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"SKYE IS LEARNING\"",
+   "literal": true,
+   "mustShow": "SKYE IS LEARNING"
+  },
+  {
+   "id": "Main-64",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"SKYE · MONEY HEADS-UP · 2 OF 2\"",
+   "literal": true,
+   "mustShow": "SKYE · MONEY HEADS-UP · 2 OF 2"
+  },
+  {
+   "id": "Main-65",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"SKYE · NEEDS YOU\"",
+   "literal": true,
+   "mustShow": "SKYE · NEEDS YOU"
+  },
+  {
+   "id": "Main-66",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"SKYE · NEEDS YOU · 1 OF 2\"",
+   "literal": true,
+   "mustShow": "SKYE · NEEDS YOU · 1 OF 2"
+  },
+  {
+   "id": "Main-67",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Skye is learning, day 3 of 7\"",
+   "literal": true,
+   "mustShow": "Skye is learning, day 3 of 7"
+  },
+  {
+   "id": "Main-68",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Skye warns you when today passes 210.\"",
+   "literal": true,
+   "mustShow": "Skye warns you when today passes 210."
+  },
+  {
+   "id": "Main-69",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"They GRADUATED with impact\"",
+   "literal": true,
+   "mustShow": "They GRADUATED with impact"
+  },
+  {
+   "id": "Main-70",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent\"",
+   "literal": true,
+   "mustShow": "Today: tasks 2 of 6 done, 68 percent of this week’s budget spent, body goals 64 percent"
+  },
+  {
+   "id": "Main-71",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Two events clash at 19:00\"",
+   "literal": true,
+   "mustShow": "Two events clash at 19:00"
+  },
+  {
+   "id": "Main-72",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"YOUR BODY\"",
+   "literal": true,
+   "mustShow": "YOUR BODY"
+  },
+  {
+   "id": "Main-73",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"YOUR DAY\"",
+   "literal": true,
+   "mustShow": "YOUR DAY"
+  },
+  {
+   "id": "Main-74",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"YOUR MONEY\"",
+   "literal": true,
+   "mustShow": "YOUR MONEY"
+  },
+  {
+   "id": "Main-75",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan.\"",
+   "literal": true,
+   "mustShow": "You have 840 left for 4 days. At your usual pace Saturday and Sunday would go on a loan."
+  },
+  {
+   "id": "Main-76",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks.\"",
+   "literal": true,
+   "mustShow": "Your calendar has two events at 19:00 today. Pick one here — no need to open Tasks."
+  },
+  {
+   "id": "Main-77",
+   "board": "Main",
+   "kind": "copy",
+   "item": "\"You’re clear. Rain on the walk — take an umbrella.\"",
+   "literal": true,
+   "mustShow": "You’re clear. Rain on the walk — take an umbrella."
+  },
+  {
+   "id": "Body-01",
+   "board": "Body",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} right=HOME right-href={{L.home}} apps-href={{L.drawer}} page={{pageNo}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-02",
+   "board": "Body",
+   "kind": "text",
+   "item": "BODY",
+   "literal": true,
+   "mustShow": "BODY"
+  },
+  {
+   "id": "Body-03",
+   "board": "Body",
+   "kind": "control",
+   "item": "[link] {{watchLabel}} (label: {{watchAria}}) — opens L.settings",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-04",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: off",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-05",
+   "board": "Body",
+   "kind": "text",
+   "item": "BODY IS OFF",
+   "literal": true,
+   "mustShow": "BODY IS OFF"
+  },
+  {
+   "id": "Body-06",
+   "board": "Body",
+   "kind": "text",
+   "item": "Let Skye see your steps and sleep",
+   "literal": true,
+   "mustShow": "Let Skye see your steps and sleep"
+  },
+  {
+   "id": "Body-07",
+   "board": "Body",
+   "kind": "text",
+   "item": "Works with your phone alone, or any watch through Health Connect.",
+   "literal": true,
+   "mustShow": "Works with your phone alone, or any watch through Health Connect."
+  },
+  {
+   "id": "Body-08",
+   "board": "Body",
+   "kind": "control",
+   "item": "[link] CONNECT HEALTH CONNECT — opens L.settings",
+   "literal": true,
+   "mustShow": "CONNECT HEALTH CONNECT"
+  },
+  {
+   "id": "Body-09",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: on",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-10",
+   "board": "Body",
+   "kind": "text",
+   "item": "SKYE",
+   "literal": true,
+   "mustShow": "SKYE"
+  },
+  {
+   "id": "Body-11",
+   "board": "Body",
+   "kind": "text",
+   "item": "Rested, but slept late.",
+   "literal": true,
+   "mustShow": "Rested, but slept late."
+  },
+  {
+   "id": "Body-12",
+   "board": "Body",
+   "kind": "list",
+   "item": "repeats over: tiles",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-13",
+   "board": "Body",
+   "kind": "control",
+   "item": "[button] {{t.label}} {{t.value}} {{t.unit}} {{t.note}} — on tap → t.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-14",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: noWatch",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-15",
+   "board": "Body",
+   "kind": "control",
+   "item": "[link] HEART + Add a watch — opens L.settings",
+   "literal": true,
+   "mustShow": "HEART + Add a watch"
+  },
+  {
+   "id": "Body-16",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: showChart",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-17",
+   "board": "Body",
+   "kind": "text",
+   "item": "{{chart.title}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-18",
+   "board": "Body",
+   "kind": "text",
+   "item": "{{chart.side}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-19",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: chart.isNight",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-20",
+   "board": "Body",
+   "kind": "text",
+   "item": "22:00",
+   "literal": true,
+   "mustShow": "22:00"
+  },
+  {
+   "id": "Body-21",
+   "board": "Body",
+   "kind": "text",
+   "item": "▲ usual 00:40",
+   "literal": true,
+   "mustShow": "▲ usual 00:40"
+  },
+  {
+   "id": "Body-22",
+   "board": "Body",
+   "kind": "text",
+   "item": "10:00",
+   "literal": true,
+   "mustShow": "10:00"
+  },
+  {
+   "id": "Body-23",
+   "board": "Body",
+   "kind": "text",
+   "item": "Phone until 02:20",
+   "literal": true,
+   "mustShow": "Phone until 02:20"
+  },
+  {
+   "id": "Body-24",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: chart.isBars",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-25",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: chart.barsTitle",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-26",
+   "board": "Body",
+   "kind": "text",
+   "item": "Last 7 nights",
+   "literal": true,
+   "mustShow": "Last 7 nights"
+  },
+  {
+   "id": "Body-27",
+   "board": "Body",
+   "kind": "text",
+   "item": "{{chart.barsTitle}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-28",
+   "board": "Body",
+   "kind": "list",
+   "item": "repeats over: chart.bars",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-29",
+   "board": "Body",
+   "kind": "text",
+   "item": "{{b.label}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-30",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: chart.isHeart",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-31",
+   "board": "Body",
+   "kind": "text",
+   "item": "00:00",
+   "literal": true,
+   "mustShow": "00:00"
+  },
+  {
+   "id": "Body-32",
+   "board": "Body",
+   "kind": "text",
+   "item": "- - resting 58",
+   "literal": true,
+   "mustShow": "- - resting 58"
+  },
+  {
+   "id": "Body-33",
+   "board": "Body",
+   "kind": "text",
+   "item": "NOW",
+   "literal": true,
+   "mustShow": "NOW"
+  },
+  {
+   "id": "Body-34",
+   "board": "Body",
+   "kind": "control",
+   "item": "[button] Gym · Upper A · 16:45 {{doneLabel}} {{chev}} — on tap → toggleGym",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-35",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: nudgeOn",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-36",
+   "board": "Body",
+   "kind": "text",
+   "item": "{{nudge}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-37",
+   "board": "Body",
+   "kind": "control",
+   "item": "[button] {{nudgeLabel}} — on tap → nudgeAct",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-38",
+   "board": "Body",
+   "kind": "state",
+   "item": "shown when: gymOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-39",
+   "board": "Body",
+   "kind": "list",
+   "item": "repeats over: ex",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-40",
+   "board": "Body",
+   "kind": "control",
+   "item": "[button] {{e.mark}} {{e.name}} {{e.reps}} — on tap → e.toggle",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Body-41",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Bench press\"",
+   "literal": true,
+   "mustShow": "Bench press"
+  },
+  {
+   "id": "Body-42",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Bent-over row\"",
+   "literal": true,
+   "mustShow": "Bent-over row"
+  },
+  {
+   "id": "Body-43",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Bicep curl\"",
+   "literal": true,
+   "mustShow": "Bicep curl"
+  },
+  {
+   "id": "Body-44",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Body is off\"",
+   "literal": true,
+   "mustShow": "Body is off"
+  },
+  {
+   "id": "Body-45",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Heart today\"",
+   "literal": true,
+   "mustShow": "Heart today"
+  },
+  {
+   "id": "Body-46",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"LINKED · 64%\"",
+   "literal": true,
+   "mustShow": "LINKED · 64%"
+  },
+  {
+   "id": "Body-47",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Last night\"",
+   "literal": true,
+   "mustShow": "Last night"
+  },
+  {
+   "id": "Body-48",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Moved to Sat 14:00 · \"",
+   "literal": true,
+   "mustShow": "Moved to Sat 14:00"
+  },
+  {
+   "id": "Body-49",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"NOT SEEN 2H\"",
+   "literal": true,
+   "mustShow": "NOT SEEN 2H"
+  },
+  {
+   "id": "Body-50",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"No watch. Add one in settings\"",
+   "literal": true,
+   "mustShow": "No watch. Add one in settings"
+  },
+  {
+   "id": "Body-51",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"PHONE ONLY\"",
+   "literal": true,
+   "mustShow": "PHONE ONLY"
+  },
+  {
+   "id": "Body-52",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Shoulder press\"",
+   "literal": true,
+   "mustShow": "Shoulder press"
+  },
+  {
+   "id": "Body-53",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Skipped twice. Move to Sat 14:00?\"",
+   "literal": true,
+   "mustShow": "Skipped twice. Move to Sat 14:00?"
+  },
+  {
+   "id": "Body-54",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Steps · 7 days\"",
+   "literal": true,
+   "mustShow": "Steps · 7 days"
+  },
+  {
+   "id": "Body-55",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Tricep dips\"",
+   "literal": true,
+   "mustShow": "Tricep dips"
+  },
+  {
+   "id": "Body-56",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Watch linked, battery 64 percent, synced 3 minutes ago\"",
+   "literal": true,
+   "mustShow": "Watch linked, battery 64 percent, synced 3 minutes ago"
+  },
+  {
+   "id": "Body-57",
+   "board": "Body",
+   "kind": "copy",
+   "item": "\"Watch not seen for 2 hours. Open settings\"",
+   "literal": true,
+   "mustShow": "Watch not seen for 2 hours. Open settings"
+  },
+  {
+   "id": "Tasks-01",
+   "board": "Tasks",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} left=HOME left-href={{L.home}} right=MONEY right-href={{L.money}} apps-href={{L.drawer}} page={{pageNo}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-02",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "TASKS",
+   "literal": true,
+   "mustShow": "TASKS"
+  },
+  {
+   "id": "Tasks-03",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "THU 19 NOV · {{leftLabel}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-04",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] TODAY — on tap → showDay",
+   "literal": true,
+   "mustShow": "TODAY"
+  },
+  {
+   "id": "Tasks-05",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] WEEK — on tap → showWeek",
+   "literal": true,
+   "mustShow": "WEEK"
+  },
+  {
+   "id": "Tasks-06",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: isDay",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-07",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "SCHEDULE",
+   "literal": true,
+   "mustShow": "SCHEDULE"
+  },
+  {
+   "id": "Tasks-08",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "13:00",
+   "literal": true,
+   "mustShow": "13:00"
+  },
+  {
+   "id": "Tasks-09",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "COSC 435",
+   "literal": true,
+   "mustShow": "COSC 435"
+  },
+  {
+   "id": "Tasks-10",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "· BSL303",
+   "literal": true,
+   "mustShow": "· BSL303"
+  },
+  {
+   "id": "Tasks-11",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "in 33 min",
+   "literal": true,
+   "mustShow": "in 33 min"
+  },
+  {
+   "id": "Tasks-12",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[link] 16:45 Gym · Upper A 1/6 › — opens L.body",
+   "literal": true,
+   "mustShow": "16:45 Gym · Upper A 1/6 ›"
+  },
+  {
+   "id": "Tasks-13",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "19:00",
+   "literal": true,
+   "mustShow": "19:00"
+  },
+  {
+   "id": "Tasks-14",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{clashTitle}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-15",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: clashDone",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-16",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undoClash",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "Tasks-17",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: clashOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-18",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Graduation — on tap → pickA",
+   "literal": true,
+   "mustShow": "Graduation"
+  },
+  {
+   "id": "Tasks-19",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Fellowship — on tap → pickB",
+   "literal": true,
+   "mustShow": "Fellowship"
+  },
+  {
+   "id": "Tasks-20",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "TO DO",
+   "literal": true,
+   "mustShow": "TO DO"
+  },
+  {
+   "id": "Tasks-21",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: todos",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-22",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] {{t.mark}} (label: {{t.aria}}) — on tap → t.tick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-23",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{t.unit}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-24",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{t.title}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-25",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{t.due}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-26",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: adding",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-27",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "+",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-28",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[input] New task",
+   "literal": true,
+   "mustShow": "New task"
+  },
+  {
+   "id": "Tasks-29",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: notAdding",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-30",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] + Add task — on tap → startAdd",
+   "literal": true,
+   "mustShow": "+ Add task"
+  },
+  {
+   "id": "Tasks-31",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: isWeek",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-32",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: week",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-33",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: d.dots",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-34",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: d.on",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-35",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: d.items",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-36",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] {{d.day}} {{d.sum}} {{i}} — on tap → d.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-37",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "ANYTIME",
+   "literal": true,
+   "mustShow": "ANYTIME"
+  },
+  {
+   "id": "Tasks-38",
+   "board": "Tasks",
+   "kind": "list",
+   "item": "repeats over: anytime",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-39",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] {{t.mark}} (label: {{t.aria}}) — on tap → t.tick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-40",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{t.unit}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-41",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{t.title}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-42",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{t.due}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-43",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: checkOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-44",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "SKYE · CHECK-IN",
+   "literal": true,
+   "mustShow": "SKYE · CHECK-IN"
+  },
+  {
+   "id": "Tasks-45",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "Yesterday's COSC 434 block — done?",
+   "literal": true,
+   "mustShow": "Yesterday's COSC 434 block — done?"
+  },
+  {
+   "id": "Tasks-46",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Yes — on tap → chkYes",
+   "literal": true,
+   "mustShow": "Yes"
+  },
+  {
+   "id": "Tasks-47",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Partly — on tap → chkPart",
+   "literal": true,
+   "mustShow": "Partly"
+  },
+  {
+   "id": "Tasks-48",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] No — on tap → chkNo",
+   "literal": true,
+   "mustShow": "No"
+  },
+  {
+   "id": "Tasks-49",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: planOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-50",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "SKYE · COSC 428 DUE THU 26",
+   "literal": true,
+   "mustShow": "SKYE · COSC 428 DUE THU 26"
+  },
+  {
+   "id": "Tasks-51",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "Needs ~4 h. Block Fri 10–12 and Sun 15–17?",
+   "literal": true,
+   "mustShow": "Needs ~4 h. Block Fri 10–12 and Sun 15–17?"
+  },
+  {
+   "id": "Tasks-52",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] ADD BOTH — on tap → addPlan",
+   "literal": true,
+   "mustShow": "ADD BOTH"
+  },
+  {
+   "id": "Tasks-53",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Not now — on tap → closePlan",
+   "literal": true,
+   "mustShow": "Not now"
+  },
+  {
+   "id": "Tasks-54",
+   "board": "Tasks",
+   "kind": "state",
+   "item": "shown when: planDone",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-55",
+   "board": "Tasks",
+   "kind": "text",
+   "item": "{{planMsg}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Tasks-56",
+   "board": "Tasks",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undoPlan",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "Tasks-57",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"AT NAIVAS\"",
+   "literal": true,
+   "mustShow": "AT NAIVAS"
+  },
+  {
+   "id": "Tasks-58",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Added Fri 10–12 and Sun 15–17\"",
+   "literal": true,
+   "mustShow": "Added Fri 10–12 and Sun 15–17"
+  },
+  {
+   "id": "Tasks-59",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"BY 13:00\"",
+   "literal": true,
+   "mustShow": "BY 13:00"
+  },
+  {
+   "id": "Tasks-60",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Buy a charger\"",
+   "literal": true,
+   "mustShow": "Buy a charger"
+  },
+  {
+   "id": "Tasks-61",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 428 due\"",
+   "literal": true,
+   "mustShow": "COSC 428 due"
+  },
+  {
+   "id": "Tasks-62",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 434 due\"",
+   "literal": true,
+   "mustShow": "COSC 434 due"
+  },
+  {
+   "id": "Tasks-63",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 435\"",
+   "literal": true,
+   "mustShow": "COSC 435"
+  },
+  {
+   "id": "Tasks-64",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"COSC 482\"",
+   "literal": true,
+   "mustShow": "COSC 482"
+  },
+  {
+   "id": "Tasks-65",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Church 10:00\"",
+   "literal": true,
+   "mustShow": "Church 10:00"
+  },
+  {
+   "id": "Tasks-66",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Class · gym · clash\"",
+   "literal": true,
+   "mustShow": "Class · gym · clash"
+  },
+  {
+   "id": "Tasks-67",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Due: COSC 428 assignment\"",
+   "literal": true,
+   "mustShow": "Due: COSC 428 assignment"
+  },
+  {
+   "id": "Tasks-68",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Due: COSC 434 assignment\"",
+   "literal": true,
+   "mustShow": "Due: COSC 434 assignment"
+  },
+  {
+   "id": "Tasks-69",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"GDG Core Team 10:00\"",
+   "literal": true,
+   "mustShow": "GDG Core Team 10:00"
+  },
+  {
+   "id": "Tasks-70",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Good day for COSC 428\"",
+   "literal": true,
+   "mustShow": "Good day for COSC 428"
+  },
+  {
+   "id": "Tasks-71",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Group work\"",
+   "literal": true,
+   "mustShow": "Group work"
+  },
+  {
+   "id": "Tasks-72",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Mark done: \"",
+   "literal": true,
+   "mustShow": "Mark done:"
+  },
+  {
+   "id": "Tasks-73",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Mark not done: \"",
+   "literal": true,
+   "mustShow": "Mark not done:"
+  },
+  {
+   "id": "Tasks-74",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"NO DATE\"",
+   "literal": true,
+   "mustShow": "NO DATE"
+  },
+  {
+   "id": "Tasks-75",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Okay, not today.\"",
+   "literal": true,
+   "mustShow": "Okay, not today."
+  },
+  {
+   "id": "Tasks-76",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Print lab notes\"",
+   "literal": true,
+   "mustShow": "Print lab notes"
+  },
+  {
+   "id": "Tasks-77",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Send GDG slides\"",
+   "literal": true,
+   "mustShow": "Send GDG slides"
+  },
+  {
+   "id": "Tasks-78",
+   "board": "Tasks",
+   "kind": "copy",
+   "item": "\"Two events clash — pick one\"",
+   "literal": true,
+   "mustShow": "Two events clash — pick one"
+  },
+  {
+   "id": "Money-01",
+   "board": "Money",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} left=TASKS left-href={{L.tasks}} apps-href={{L.drawer}} page={{pageNo}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-02",
+   "board": "Money",
+   "kind": "text",
+   "item": "MONEY",
+   "literal": true,
+   "mustShow": "MONEY"
+  },
+  {
+   "id": "Money-03",
+   "board": "Money",
+   "kind": "text",
+   "item": "NEXT MONEY · FRI",
+   "literal": true,
+   "mustShow": "NEXT MONEY · FRI"
+  },
+  {
+   "id": "Money-04",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: on",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-05",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] OVERVIEW — on tap → showO",
+   "literal": true,
+   "mustShow": "OVERVIEW"
+  },
+  {
+   "id": "Money-06",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] ACTIVITY — on tap → showA",
+   "literal": true,
+   "mustShow": "ACTIVITY"
+  },
+  {
+   "id": "Money-07",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: off",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-08",
+   "board": "Money",
+   "kind": "text",
+   "item": "MONEY IS OFF",
+   "literal": true,
+   "mustShow": "MONEY IS OFF"
+  },
+  {
+   "id": "Money-09",
+   "board": "Money",
+   "kind": "text",
+   "item": "Skye can't see your money yet",
+   "literal": true,
+   "mustShow": "Skye can't see your money yet"
+  },
+  {
+   "id": "Money-10",
+   "board": "Money",
+   "kind": "text",
+   "item": "Turn on money notifications and Skye works out what is safe to spend each day — from M-Pesa and bank alerts, on this phone.",
+   "literal": true,
+   "mustShow": "Turn on money notifications and Skye works out what is safe to spend each day — from M-Pesa and bank alerts, on this phone."
+  },
+  {
+   "id": "Money-11",
+   "board": "Money",
+   "kind": "text",
+   "item": "✓",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-12",
+   "board": "Money",
+   "kind": "text",
+   "item": "Reads only money alerts you allow",
+   "literal": true,
+   "mustShow": "Reads only money alerts you allow"
+  },
+  {
+   "id": "Money-13",
+   "board": "Money",
+   "kind": "text",
+   "item": "✓",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-14",
+   "board": "Money",
+   "kind": "text",
+   "item": "Never your PIN, chats or SMS inbox",
+   "literal": true,
+   "mustShow": "Never your PIN, chats or SMS inbox"
+  },
+  {
+   "id": "Money-15",
+   "board": "Money",
+   "kind": "text",
+   "item": "✓",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-16",
+   "board": "Money",
+   "kind": "text",
+   "item": "Nothing leaves this phone",
+   "literal": true,
+   "mustShow": "Nothing leaves this phone"
+  },
+  {
+   "id": "Money-17",
+   "board": "Money",
+   "kind": "control",
+   "item": "[link] TURN ON MONEY — opens L.settings",
+   "literal": true,
+   "mustShow": "TURN ON MONEY"
+  },
+  {
+   "id": "Money-18",
+   "board": "Money",
+   "kind": "control",
+   "item": "[link] Only use cash? Tell Skye what you spend instead — opens L.tell",
+   "literal": true,
+   "mustShow": "Only use cash? Tell Skye what you spend instead"
+  },
+  {
+   "id": "Money-19",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: showOverview",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-20",
+   "board": "Money",
+   "kind": "text",
+   "item": "SAFE TO SPEND TODAY",
+   "literal": true,
+   "mustShow": "SAFE TO SPEND TODAY"
+  },
+  {
+   "id": "Money-21",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{safe}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-22",
+   "board": "Money",
+   "kind": "text",
+   "item": "/ 370 TARGET",
+   "literal": true,
+   "mustShow": "/ 370 TARGET"
+  },
+  {
+   "id": "Money-23",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] {{howLabel}} — on tap → toggleHow",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-24",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: how",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-25",
+   "board": "Money",
+   "kind": "text",
+   "item": "What is left of your weekly budget, minus anything set aside, split over the 4 days left (today included). Savings and money you moved don't count as spending. A loan that repays itself is taken off your next money, not today's.",
+   "literal": true,
+   "mustShow": "What is left of your weekly budget, minus anything set aside, split over the 4 days left (today included). Savings and money you moved don't count as spending. A loan that repays itself is taken off your next money, not today's."
+  },
+  {
+   "id": "Money-26",
+   "board": "Money",
+   "kind": "text",
+   "item": "M-Pesa",
+   "literal": true,
+   "mustShow": "M-Pesa"
+  },
+  {
+   "id": "Money-27",
+   "board": "Money",
+   "kind": "text",
+   "item": "1,240",
+   "literal": true,
+   "mustShow": "1,240"
+  },
+  {
+   "id": "Money-28",
+   "board": "Money",
+   "kind": "text",
+   "item": "Loan · auto-repays",
+   "literal": true,
+   "mustShow": "Loan · auto-repays"
+  },
+  {
+   "id": "Money-29",
+   "board": "Money",
+   "kind": "text",
+   "item": "300",
+   "literal": true,
+   "mustShow": "300"
+  },
+  {
+   "id": "Money-30",
+   "board": "Money",
+   "kind": "text",
+   "item": "Saved",
+   "literal": true,
+   "mustShow": "Saved"
+  },
+  {
+   "id": "Money-31",
+   "board": "Money",
+   "kind": "text",
+   "item": "+500",
+   "literal": true,
+   "mustShow": "+500"
+  },
+  {
+   "id": "Money-32",
+   "board": "Money",
+   "kind": "control",
+   "item": "[link] This week 1,760 of 2,600 ✎ Runs out Saturday at this pace. (label: This week: 1,760 of 2,600 spent. Tap to change your budget) — opens L.setup",
+   "literal": true,
+   "mustShow": "This week 1,760 of 2,600 ✎ Runs out Saturday at this pace."
+  },
+  {
+   "id": "Money-33",
+   "board": "Money",
+   "kind": "list",
+   "item": "repeats over: week",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-34",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{d.l}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-35",
+   "board": "Money",
+   "kind": "text",
+   "item": "COMING UP & SAVINGS",
+   "literal": true,
+   "mustShow": "COMING UP & SAVINGS"
+  },
+  {
+   "id": "Money-36",
+   "board": "Money",
+   "kind": "text",
+   "item": "Data bundle",
+   "literal": true,
+   "mustShow": "Data bundle"
+  },
+  {
+   "id": "Money-37",
+   "board": "Money",
+   "kind": "text",
+   "item": "· Mon 23",
+   "literal": true,
+   "mustShow": "· Mon 23"
+  },
+  {
+   "id": "Money-38",
+   "board": "Money",
+   "kind": "text",
+   "item": "~250",
+   "literal": true,
+   "mustShow": "~250"
+  },
+  {
+   "id": "Money-39",
+   "board": "Money",
+   "kind": "text",
+   "item": "Loan auto-repay",
+   "literal": true,
+   "mustShow": "Loan auto-repay"
+  },
+  {
+   "id": "Money-40",
+   "board": "Money",
+   "kind": "text",
+   "item": "· Fri",
+   "literal": true,
+   "mustShow": "· Fri"
+  },
+  {
+   "id": "Money-41",
+   "board": "Money",
+   "kind": "text",
+   "item": "−300",
+   "literal": true,
+   "mustShow": "−300"
+  },
+  {
+   "id": "Money-42",
+   "board": "Money",
+   "kind": "text",
+   "item": "M-Shwari",
+   "literal": true,
+   "mustShow": "M-Shwari"
+  },
+  {
+   "id": "Money-43",
+   "board": "Money",
+   "kind": "text",
+   "item": "· +500 Tue",
+   "literal": true,
+   "mustShow": "· +500 Tue"
+  },
+  {
+   "id": "Money-44",
+   "board": "Money",
+   "kind": "text",
+   "item": "6,200",
+   "literal": true,
+   "mustShow": "6,200"
+  },
+  {
+   "id": "Money-45",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: showActivity",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-46",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: needAnswer",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-47",
+   "board": "Money",
+   "kind": "text",
+   "item": "SKYE · ASKED ONCE, REMEMBERED",
+   "literal": true,
+   "mustShow": "SKYE · ASKED ONCE, REMEMBERED"
+  },
+  {
+   "id": "Money-48",
+   "board": "Money",
+   "kind": "text",
+   "item": "You sent",
+   "literal": true,
+   "mustShow": "You sent"
+  },
+  {
+   "id": "Money-49",
+   "board": "Money",
+   "kind": "text",
+   "item": "K. Kamau",
+   "literal": true,
+   "mustShow": "K. Kamau"
+  },
+  {
+   "id": "Money-50",
+   "board": "Money",
+   "kind": "text",
+   "item": "money twice this week. Is that spending, or moving money?",
+   "literal": true,
+   "mustShow": "money twice this week. Is that spending, or moving money?"
+  },
+  {
+   "id": "Money-51",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] Spending — on tap → ansSpend",
+   "literal": true,
+   "mustShow": "Spending"
+  },
+  {
+   "id": "Money-52",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] Moving money — on tap → ansMove",
+   "literal": true,
+   "mustShow": "Moving money"
+  },
+  {
+   "id": "Money-53",
+   "board": "Money",
+   "kind": "text",
+   "item": "WHO YOU PAY · THIS WEEK",
+   "literal": true,
+   "mustShow": "WHO YOU PAY · THIS WEEK"
+  },
+  {
+   "id": "Money-54",
+   "board": "Money",
+   "kind": "list",
+   "item": "repeats over: payees",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-55",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{p.name}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-56",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{p.meta}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-57",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{p.amt}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-58",
+   "board": "Money",
+   "kind": "list",
+   "item": "repeats over: groups",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-59",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{g.day}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-60",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{g.net}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-61",
+   "board": "Money",
+   "kind": "list",
+   "item": "repeats over: g.rows",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-62",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{r.name}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-63",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{r.meta}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-64",
+   "board": "Money",
+   "kind": "text",
+   "item": "{{r.amt}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-65",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: tipOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-66",
+   "board": "Money",
+   "kind": "text",
+   "item": "SKYE",
+   "literal": true,
+   "mustShow": "SKYE"
+  },
+  {
+   "id": "Money-67",
+   "board": "Money",
+   "kind": "text",
+   "item": "Set aside 250 for Monday's data?",
+   "literal": true,
+   "mustShow": "Set aside 250 for Monday's data?"
+  },
+  {
+   "id": "Money-68",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] SET ASIDE — on tap → doSet",
+   "literal": true,
+   "mustShow": "SET ASIDE"
+  },
+  {
+   "id": "Money-69",
+   "board": "Money",
+   "kind": "state",
+   "item": "shown when: tipDone",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Money-70",
+   "board": "Money",
+   "kind": "text",
+   "item": "250 set aside. Safe to spend is now KSh 190.",
+   "literal": true,
+   "mustShow": "250 set aside. Safe to spend is now KSh 190."
+  },
+  {
+   "id": "Money-71",
+   "board": "Money",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undoSet",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "Money-72",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Campus Cafeteria\"",
+   "literal": true,
+   "mustShow": "Campus Cafeteria"
+  },
+  {
+   "id": "Money-73",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Data · 08:15\"",
+   "literal": true,
+   "mustShow": "Data · 08:15"
+  },
+  {
+   "id": "Money-74",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Hide how\"",
+   "literal": true,
+   "mustShow": "Hide how"
+  },
+  {
+   "id": "Money-75",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"How does Skye know?\"",
+   "literal": true,
+   "mustShow": "How does Skye know?"
+  },
+  {
+   "id": "Money-76",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Jane W.\"",
+   "literal": true,
+   "mustShow": "Jane W."
+  },
+  {
+   "id": "Money-77",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"K. Kamau\"",
+   "literal": true,
+   "mustShow": "K. Kamau"
+  },
+  {
+   "id": "Money-78",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"KSh 190\"",
+   "literal": true,
+   "mustShow": "KSh 190"
+  },
+  {
+   "id": "Money-79",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"KSh 210\"",
+   "literal": true,
+   "mustShow": "KSh 210"
+  },
+  {
+   "id": "Money-80",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Pochi la Biashara · 09:40\"",
+   "literal": true,
+   "mustShow": "Pochi la Biashara · 09:40"
+  },
+  {
+   "id": "Money-81",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Pochi la Biashara · 6 times · usually evenings\"",
+   "literal": true,
+   "mustShow": "Pochi la Biashara · 6 times · usually evenings"
+  },
+  {
+   "id": "Money-82",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Savings · not spending\"",
+   "literal": true,
+   "mustShow": "Savings · not spending"
+  },
+  {
+   "id": "Money-83",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Sent · 2 times\"",
+   "literal": true,
+   "mustShow": "Sent · 2 times"
+  },
+  {
+   "id": "Money-84",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Sent · Skye will ask\"",
+   "literal": true,
+   "mustShow": "Sent · Skye will ask"
+  },
+  {
+   "id": "Money-85",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Sent · moving money\"",
+   "literal": true,
+   "mustShow": "Sent · moving money"
+  },
+  {
+   "id": "Money-86",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Sent · moving money, not counted\"",
+   "literal": true,
+   "mustShow": "Sent · moving money, not counted"
+  },
+  {
+   "id": "Money-87",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Sent · spending\"",
+   "literal": true,
+   "mustShow": "Sent · spending"
+  },
+  {
+   "id": "Money-88",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"TODAY · THU 19\"",
+   "literal": true,
+   "mustShow": "TODAY · THU 19"
+  },
+  {
+   "id": "Money-89",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Till · 12:05\"",
+   "literal": true,
+   "mustShow": "Till · 12:05"
+  },
+  {
+   "id": "Money-90",
+   "board": "Money",
+   "kind": "copy",
+   "item": "\"Till · 3 times · around lunch\"",
+   "literal": true,
+   "mustShow": "Till · 3 times · around lunch"
+  },
+  {
+   "id": "MoneySetup-01",
+   "board": "MoneySetup",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} page={{noPage}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-02",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "YOUR MONEY, YOUR WAY",
+   "literal": true,
+   "mustShow": "YOUR MONEY, YOUR WAY"
+  },
+  {
+   "id": "MoneySetup-03",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "You set it. Skye only suggests changes later.",
+   "literal": true,
+   "mustShow": "You set it. Skye only suggests changes later."
+  },
+  {
+   "id": "MoneySetup-04",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[link] Close — opens L.money",
+   "literal": true,
+   "mustShow": "Close"
+  },
+  {
+   "id": "MoneySetup-05",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "1 · HOW OFTEN DO YOU GET MONEY?",
+   "literal": true,
+   "mustShow": "1 · HOW OFTEN DO YOU GET MONEY?"
+  },
+  {
+   "id": "MoneySetup-06",
+   "board": "MoneySetup",
+   "kind": "list",
+   "item": "repeats over: periods",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-07",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[button] {{p.label}} — on tap → p.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-08",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "2 · {{budgetQ}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-09",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[button] − (label: Less) — on tap → less",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-10",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "KSh {{budget}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-11",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[button] + (label: More) — on tap → more",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-12",
+   "board": "MoneySetup",
+   "kind": "list",
+   "item": "repeats over: quick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-13",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[button] {{q.label}} — on tap → q.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-14",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "3 · DAILY TARGET",
+   "literal": true,
+   "mustShow": "3 · DAILY TARGET"
+  },
+  {
+   "id": "MoneySetup-15",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "About",
+   "literal": true,
+   "mustShow": "About"
+  },
+  {
+   "id": "MoneySetup-16",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "KSh {{daily}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-17",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "a day{{dailyNote}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-18",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[button] − (label: Lower daily target) — on tap → dLess",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-19",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[button] + (label: Raise daily target) — on tap → dMore",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "MoneySetup-20",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "SAVINGS · AUTOMATIC",
+   "literal": true,
+   "mustShow": "SAVINGS · AUTOMATIC"
+  },
+  {
+   "id": "MoneySetup-21",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "Saving to M-Shwari, KCB M-Pesa, Lock Savings or your bank? Skye spots it from the confirmation message and keeps it out of spending.",
+   "literal": true,
+   "mustShow": "Saving to M-Shwari, KCB M-Pesa, Lock Savings or your bank? Skye spots it from the confirmation message and keeps it out of spending."
+  },
+  {
+   "id": "MoneySetup-22",
+   "board": "MoneySetup",
+   "kind": "text",
+   "item": "Save through a person, chama or SACCO? Skye asks once the first time it sees it.",
+   "literal": true,
+   "mustShow": "Save through a person, chama or SACCO? Skye asks once the first time it sees it."
+  },
+  {
+   "id": "MoneySetup-23",
+   "board": "MoneySetup",
+   "kind": "control",
+   "item": "[link] START TRACKING — opens L.money",
+   "literal": true,
+   "mustShow": "START TRACKING"
+  },
+  {
+   "id": "MoneySetup-24",
+   "board": "MoneySetup",
+   "kind": "copy",
+   "item": "\"Every 2 weeks\"",
+   "literal": true,
+   "mustShow": "Every 2 weeks"
+  },
+  {
+   "id": "MoneySetup-25",
+   "board": "MoneySetup",
+   "kind": "copy",
+   "item": "\"HOW MUCH PER WEEK, ROUGHLY?\"",
+   "literal": true,
+   "mustShow": "HOW MUCH PER WEEK, ROUGHLY?"
+  },
+  {
+   "id": "MoneySetup-26",
+   "board": "MoneySetup",
+   "kind": "copy",
+   "item": "\"HOW MUCH TO SPEND EACH \"",
+   "literal": true,
+   "mustShow": "HOW MUCH TO SPEND EACH"
+  },
+  {
+   "id": "MoneySetup-27",
+   "board": "MoneySetup",
+   "kind": "copy",
+   "item": "\"It varies\"",
+   "literal": true,
+   "mustShow": "It varies"
+  },
+  {
+   "id": "AppDrawer-01",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[input] Search apps",
+   "literal": true,
+   "mustShow": "Search apps"
+  },
+  {
+   "id": "AppDrawer-02",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[button] App options — on tap → toggleMenu",
+   "literal": true,
+   "mustShow": "App options"
+  },
+  {
+   "id": "AppDrawer-03",
+   "board": "AppDrawer",
+   "kind": "state",
+   "item": "shown when: menuOpen",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-04",
+   "board": "AppDrawer",
+   "kind": "list",
+   "item": "repeats over: menu",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-05",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[button] {{m.label}} — on tap → m.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-06",
+   "board": "AppDrawer",
+   "kind": "list",
+   "item": "repeats over: pages",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-07",
+   "board": "AppDrawer",
+   "kind": "list",
+   "item": "repeats over: p.apps",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-08",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[button] {{a.glyph}} {{a.name}} (label: {{a.name}})",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-09",
+   "board": "AppDrawer",
+   "kind": "state",
+   "item": "shown when: noMatch",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-10",
+   "board": "AppDrawer",
+   "kind": "text",
+   "item": "No app called “{{query}}”",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-11",
+   "board": "AppDrawer",
+   "kind": "list",
+   "item": "repeats over: dots",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-12",
+   "board": "AppDrawer",
+   "kind": "control",
+   "item": "[button] {{d.aria}} — on tap → d.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "AppDrawer-13",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"Hide apps\"",
+   "literal": true,
+   "mustShow": "Hide apps"
+  },
+  {
+   "id": "AppDrawer-14",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"KCB M-Pesa\"",
+   "literal": true,
+   "mustShow": "KCB M-Pesa"
+  },
+  {
+   "id": "AppDrawer-15",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"Most used\"",
+   "literal": true,
+   "mustShow": "Most used"
+  },
+  {
+   "id": "AppDrawer-16",
+   "board": "AppDrawer",
+   "kind": "copy",
+   "item": "\"Play Store\"",
+   "literal": true,
+   "mustShow": "Play Store"
+  },
+  {
+   "id": "TellSkye-01",
+   "board": "TellSkye",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} page={{noPage}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-02",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "TELL SKYE",
+   "literal": true,
+   "mustShow": "TELL SKYE"
+  },
+  {
+   "id": "TellSkye-03",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "A change in plans? Say it once. Skye shows you what it will do first.",
+   "literal": true,
+   "mustShow": "A change in plans? Say it once. Skye shows you what it will do first."
+  },
+  {
+   "id": "TellSkye-04",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[link] Close and go home — opens L.home",
+   "literal": true,
+   "mustShow": "Close and go home"
+  },
+  {
+   "id": "TellSkye-05",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[input] Tell Skye about a change",
+   "literal": true,
+   "mustShow": "Tell Skye about a change"
+  },
+  {
+   "id": "TellSkye-06",
+   "board": "TellSkye",
+   "kind": "state",
+   "item": "shown when: idle",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-07",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "TRY ONE",
+   "literal": true,
+   "mustShow": "TRY ONE"
+  },
+  {
+   "id": "TellSkye-08",
+   "board": "TellSkye",
+   "kind": "list",
+   "item": "repeats over: asks",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-09",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[button] “{{a.said}}” › — on tap → a.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-10",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "You can also share a screenshot or photo to Skye — a timetable, a poster, a receipt. Skye reads it on this phone and asks before saving anything.",
+   "literal": true,
+   "mustShow": "You can also share a screenshot or photo to Skye — a timetable, a poster, a receipt. Skye reads it on this phone and asks before saving anything."
+  },
+  {
+   "id": "TellSkye-11",
+   "board": "TellSkye",
+   "kind": "state",
+   "item": "shown when: asked",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-12",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "{{cur.said}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-13",
+   "board": "TellSkye",
+   "kind": "state",
+   "item": "shown when: pending",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-14",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "SKYE WILL",
+   "literal": true,
+   "mustShow": "SKYE WILL"
+  },
+  {
+   "id": "TellSkye-15",
+   "board": "TellSkye",
+   "kind": "list",
+   "item": "repeats over: cur.will",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-16",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "{{w}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-17",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[button] CONFIRM — on tap → confirm",
+   "literal": true,
+   "mustShow": "CONFIRM"
+  },
+  {
+   "id": "TellSkye-18",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[button] Not now — on tap → reset",
+   "literal": true,
+   "mustShow": "Not now"
+  },
+  {
+   "id": "TellSkye-19",
+   "board": "TellSkye",
+   "kind": "state",
+   "item": "shown when: done",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-20",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "{{cur.doneText}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "TellSkye-21",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undo",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "TellSkye-22",
+   "board": "TellSkye",
+   "kind": "control",
+   "item": "[button] Tell Skye something else — on tap → reset",
+   "literal": true,
+   "mustShow": "Tell Skye something else"
+  },
+  {
+   "id": "TellSkye-23",
+   "board": "TellSkye",
+   "kind": "text",
+   "item": "Understood on this phone. Nothing is uploaded.",
+   "literal": true,
+   "mustShow": "Understood on this phone. Nothing is uploaded."
+  },
+  {
+   "id": "TellSkye-24",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Buy a charger when I\\u2019m at Naivas\"",
+   "literal": true,
+   "mustShow": "Buy a charger when I\\u2019m at Naivas"
+  },
+  {
+   "id": "TellSkye-25",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"COSC 435 moved to 2pm\"",
+   "literal": true,
+   "mustShow": "COSC 435 moved to 2pm"
+  },
+  {
+   "id": "TellSkye-26",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Clash solved\"",
+   "literal": true,
+   "mustShow": "Clash solved"
+  },
+  {
+   "id": "TellSkye-27",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Class and gym moved\"",
+   "literal": true,
+   "mustShow": "Class and gym moved"
+  },
+  {
+   "id": "TellSkye-28",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Errand saved for Naivas\"",
+   "literal": true,
+   "mustShow": "Errand saved for Naivas"
+  },
+  {
+   "id": "TellSkye-29",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Keep it on your list until then\"",
+   "literal": true,
+   "mustShow": "Keep it on your list until then"
+  },
+  {
+   "id": "TellSkye-30",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Keep “They GRADUATED with impact” at 19:00\"",
+   "literal": true,
+   "mustShow": "Keep “They GRADUATED with impact” at 19:00"
+  },
+  {
+   "id": "TellSkye-31",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Mark “Join us this fellowship” as not going — the 19:00 clash is solved\"",
+   "literal": true,
+   "mustShow": "Mark “Join us this fellowship” as not going — the 19:00 clash is solved"
+  },
+  {
+   "id": "TellSkye-32",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Move COSC 435 to 14:00–17:00 today\"",
+   "literal": true,
+   "mustShow": "Move COSC 435 to 14:00–17:00 today"
+  },
+  {
+   "id": "TellSkye-33",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Move Gym · Upper A from 16:45 to 17:30\"",
+   "literal": true,
+   "mustShow": "Move Gym · Upper A from 16:45 to 17:30"
+  },
+  {
+   "id": "TellSkye-34",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Not going to the fellowship tonight\"",
+   "literal": true,
+   "mustShow": "Not going to the fellowship tonight"
+  },
+  {
+   "id": "TellSkye-35",
+   "board": "TellSkye",
+   "kind": "copy",
+   "item": "\"Remind you the moment you arrive at Naivas\"",
+   "literal": true,
+   "mustShow": "Remind you the moment you arrive at Naivas"
+  },
+  {
+   "id": "Settings-01",
+   "board": "Settings",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} page={{noPage}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-02",
+   "board": "Settings",
+   "kind": "text",
+   "item": "SETTINGS",
+   "literal": true,
+   "mustShow": "SETTINGS"
+  },
+  {
+   "id": "Settings-03",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[link] Close settings and go home — opens L.home",
+   "literal": true,
+   "mustShow": "Close settings and go home"
+  },
+  {
+   "id": "Settings-04",
+   "board": "Settings",
+   "kind": "text",
+   "item": "LOOK",
+   "literal": true,
+   "mustShow": "LOOK"
+  },
+  {
+   "id": "Settings-05",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[link] Light — opens Settings.dc.html",
+   "literal": true,
+   "mustShow": "Light"
+  },
+  {
+   "id": "Settings-06",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[link] Dark — opens SettingsDark.dc.html",
+   "literal": true,
+   "mustShow": "Dark"
+  },
+  {
+   "id": "Settings-07",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] Match phone — on tap → toggleAuto",
+   "literal": true,
+   "mustShow": "Match phone"
+  },
+  {
+   "id": "Settings-08",
+   "board": "Settings",
+   "kind": "text",
+   "item": "TEXT SIZE",
+   "literal": true,
+   "mustShow": "TEXT SIZE"
+  },
+  {
+   "id": "Settings-09",
+   "board": "Settings",
+   "kind": "text",
+   "item": "{{sizeLabel}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-10",
+   "board": "Settings",
+   "kind": "list",
+   "item": "repeats over: sizes",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-11",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] A (label: {{s.aria}}) — on tap → s.pick",
+   "literal": true,
+   "mustShow": "A"
+  },
+  {
+   "id": "Settings-12",
+   "board": "Settings",
+   "kind": "text",
+   "item": "SKYE HELPS WITH",
+   "literal": true,
+   "mustShow": "SKYE HELPS WITH"
+  },
+  {
+   "id": "Settings-13",
+   "board": "Settings",
+   "kind": "list",
+   "item": "repeats over: helpers",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-14",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] {{r.label}} {{r.sub}} — on tap → r.toggle",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-15",
+   "board": "Settings",
+   "kind": "text",
+   "item": "DEVICES",
+   "literal": true,
+   "mustShow": "DEVICES"
+  },
+  {
+   "id": "Settings-16",
+   "board": "Settings",
+   "kind": "text",
+   "item": "Any watch, through Health Connect",
+   "literal": true,
+   "mustShow": "Any watch, through Health Connect"
+  },
+  {
+   "id": "Settings-17",
+   "board": "Settings",
+   "kind": "text",
+   "item": "{{watchSub}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-18",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] {{watchLabel}} — on tap → toggleWatch",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-19",
+   "board": "Settings",
+   "kind": "text",
+   "item": "P4 · home PC brain",
+   "literal": true,
+   "mustShow": "P4 · home PC brain"
+  },
+  {
+   "id": "Settings-20",
+   "board": "Settings",
+   "kind": "text",
+   "item": "{{p4Sub}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-21",
+   "board": "Settings",
+   "kind": "text",
+   "item": "{{p4Label}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-22",
+   "board": "Settings",
+   "kind": "text",
+   "item": "Optional. When you switch the PC on, the P4 reads and thinks deeper; Skye keeps working on the phone when it is off.",
+   "literal": true,
+   "mustShow": "Optional. When you switch the PC on, the P4 reads and thinks deeper; Skye keeps working on the phone when it is off."
+  },
+  {
+   "id": "Settings-23",
+   "board": "Settings",
+   "kind": "text",
+   "item": "PRIVACY · STAYS ON THIS PHONE",
+   "literal": true,
+   "mustShow": "PRIVACY · STAYS ON THIS PHONE"
+  },
+  {
+   "id": "Settings-24",
+   "board": "Settings",
+   "kind": "list",
+   "item": "repeats over: perms",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-25",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] {{r.label}} {{r.sub}} — on tap → r.toggle",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-26",
+   "board": "Settings",
+   "kind": "state",
+   "item": "shown when: askDelete",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-27",
+   "board": "Settings",
+   "kind": "text",
+   "item": "Delete everything Skye knows?",
+   "literal": true,
+   "mustShow": "Delete everything Skye knows?"
+  },
+  {
+   "id": "Settings-28",
+   "board": "Settings",
+   "kind": "text",
+   "item": "Your calendar and messages stay. Skye's learning, budgets and history on this phone are erased. This can't be undone.",
+   "literal": true,
+   "mustShow": "Your calendar and messages stay. Skye's learning, budgets and history on this phone are erased. This can't be undone."
+  },
+  {
+   "id": "Settings-29",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] DELETE — on tap → doDelete",
+   "literal": true,
+   "mustShow": "DELETE"
+  },
+  {
+   "id": "Settings-30",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] Cancel — on tap → cancelDelete",
+   "literal": true,
+   "mustShow": "Cancel"
+  },
+  {
+   "id": "Settings-31",
+   "board": "Settings",
+   "kind": "state",
+   "item": "shown when: showDelete",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-32",
+   "board": "Settings",
+   "kind": "control",
+   "item": "[button] Delete everything Skye knows — on tap → startDelete",
+   "literal": true,
+   "mustShow": "Delete everything Skye knows"
+  },
+  {
+   "id": "Settings-33",
+   "board": "Settings",
+   "kind": "state",
+   "item": "shown when: deleted",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Settings-34",
+   "board": "Settings",
+   "kind": "text",
+   "item": "Done. Skye starts learning again from today.",
+   "literal": true,
+   "mustShow": "Done. Skye starts learning again from today."
+  },
+  {
+   "id": "Settings-35",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Classes, clashes and deadlines\"",
+   "literal": true,
+   "mustShow": "Classes, clashes and deadlines"
+  },
+  {
+   "id": "Settings-36",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"From your phone or watch\"",
+   "literal": true,
+   "mustShow": "From your phone or watch"
+  },
+  {
+   "id": "Settings-37",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Home, campus, gym — never uploaded\"",
+   "literal": true,
+   "mustShow": "Home, campus, gym — never uploaded"
+  },
+  {
+   "id": "Settings-38",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Last ran 06:10 · read 38 messages · runs when you switch it on\"",
+   "literal": true,
+   "mustShow": "Last ran 06:10 · read 38 messages · runs when you switch it on"
+  },
+  {
+   "id": "Settings-39",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Linked · synced 3 min ago\"",
+   "literal": true,
+   "mustShow": "Linked · synced 3 min ago"
+  },
+  {
+   "id": "Settings-40",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"M-Pesa and bank alerts, read on this phone\"",
+   "literal": true,
+   "mustShow": "M-Pesa and bank alerts, read on this phone"
+  },
+  {
+   "id": "Settings-41",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Money notifications\"",
+   "literal": true,
+   "mustShow": "Money notifications"
+  },
+  {
+   "id": "Settings-42",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Not connected · adds sleep and heart rate\"",
+   "literal": true,
+   "mustShow": "Not connected · adds sleep and heart rate"
+  },
+  {
+   "id": "Settings-43",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Off hides the Body page\"",
+   "literal": true,
+   "mustShow": "Off hides the Body page"
+  },
+  {
+   "id": "Settings-44",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Off hides the Money page\"",
+   "literal": true,
+   "mustShow": "Off hides the Money page"
+  },
+  {
+   "id": "Settings-45",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Off hides the Tasks page\"",
+   "literal": true,
+   "mustShow": "Off hides the Tasks page"
+  },
+  {
+   "id": "Settings-46",
+   "board": "Settings",
+   "kind": "copy",
+   "item": "\"Steps & sleep\"",
+   "literal": true,
+   "mustShow": "Steps & sleep"
+  },
+  {
+   "id": "Welcome-01",
+   "board": "Welcome",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} page={{noPage}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-02",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: canBack",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-03",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[button] Back — on tap → back",
+   "literal": true,
+   "mustShow": "Back"
+  },
+  {
+   "id": "Welcome-04",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: noBack",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-05",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "{{stepLabel}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-06",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[link] Skip — opens L.home",
+   "literal": true,
+   "mustShow": "Skip"
+  },
+  {
+   "id": "Welcome-07",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: s0",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-08",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "SKYE",
+   "literal": true,
+   "mustShow": "SKYE"
+  },
+  {
+   "id": "Welcome-09",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Hi, I'm Skye.",
+   "literal": true,
+   "mustShow": "Hi, I'm Skye."
+  },
+  {
+   "id": "Welcome-10",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "I learn your day, your money and your body from this phone — then tell you only what matters.",
+   "literal": true,
+   "mustShow": "I learn your day, your money and your body from this phone — then tell you only what matters."
+  },
+  {
+   "id": "Welcome-11",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Warns you before plans clash",
+   "literal": true,
+   "mustShow": "Warns you before plans clash"
+  },
+  {
+   "id": "Welcome-12",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Shows what is safe to spend",
+   "literal": true,
+   "mustShow": "Shows what is safe to spend"
+  },
+  {
+   "id": "Welcome-13",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Tracks sleep and steps",
+   "literal": true,
+   "mustShow": "Tracks sleep and steps"
+  },
+  {
+   "id": "Welcome-14",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "The first week I mostly watch and learn.",
+   "literal": true,
+   "mustShow": "The first week I mostly watch and learn."
+  },
+  {
+   "id": "Welcome-15",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: s1",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-16",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "What should Skye help with?",
+   "literal": true,
+   "mustShow": "What should Skye help with?"
+  },
+  {
+   "id": "Welcome-17",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Start small. Turn the rest on any time in Settings.",
+   "literal": true,
+   "mustShow": "Start small. Turn the rest on any time in Settings."
+  },
+  {
+   "id": "Welcome-18",
+   "board": "Welcome",
+   "kind": "list",
+   "item": "repeats over: helpers",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-19",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[button] {{h.title}} {{h.desc}} {{h.mark}} — on tap → h.toggle",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-20",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: none",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-21",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Pick at least one to continue.",
+   "literal": true,
+   "mustShow": "Pick at least one to continue."
+  },
+  {
+   "id": "Welcome-22",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: s2",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-23",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Your data stays on this phone",
+   "literal": true,
+   "mustShow": "Your data stays on this phone"
+  },
+  {
+   "id": "Welcome-24",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "✓",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-25",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Messages are read here and never uploaded.",
+   "literal": true,
+   "mustShow": "Messages are read here and never uploaded."
+  },
+  {
+   "id": "Welcome-26",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "✓",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-27",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "No ads. Your data is never sold.",
+   "literal": true,
+   "mustShow": "No ads. Your data is never sold."
+  },
+  {
+   "id": "Welcome-28",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "✓",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-29",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "Turn anything off, or delete it all, in Settings.",
+   "literal": true,
+   "mustShow": "Turn anything off, or delete it all, in Settings."
+  },
+  {
+   "id": "Welcome-30",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "SKYE WILL ASK FOR",
+   "literal": true,
+   "mustShow": "SKYE WILL ASK FOR"
+  },
+  {
+   "id": "Welcome-31",
+   "board": "Welcome",
+   "kind": "list",
+   "item": "repeats over: perms",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-32",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "{{p}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-33",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: s3",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-34",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "How should Skye show up?",
+   "literal": true,
+   "mustShow": "How should Skye show up?"
+  },
+  {
+   "id": "Welcome-35",
+   "board": "Welcome",
+   "kind": "list",
+   "item": "repeats over: places",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-36",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[button] {{m.title}} {{m.desc}} — on tap → m.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-37",
+   "board": "Welcome",
+   "kind": "text",
+   "item": "LOOK",
+   "literal": true,
+   "mustShow": "LOOK"
+  },
+  {
+   "id": "Welcome-38",
+   "board": "Welcome",
+   "kind": "list",
+   "item": "repeats over: looks",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-39",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[button] {{l.label}} — on tap → l.pick",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-40",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: notLast",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-41",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[button] {{primaryLabel}} — on tap → next",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-42",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: isLast",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-43",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[link] START USING SKYE — opens startHref",
+   "literal": true,
+   "mustShow": "START USING SKYE"
+  },
+  {
+   "id": "Welcome-44",
+   "board": "Welcome",
+   "kind": "state",
+   "item": "shown when: s2",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Welcome-45",
+   "board": "Welcome",
+   "kind": "control",
+   "item": "[button] Not now — on tap → next",
+   "literal": true,
+   "mustShow": "Not now"
+  },
+  {
+   "id": "Welcome-46",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"ALLOW AND CONTINUE\"",
+   "literal": true,
+   "mustShow": "ALLOW AND CONTINUE"
+  },
+  {
+   "id": "Welcome-47",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"GET STARTED\"",
+   "literal": true,
+   "mustShow": "GET STARTED"
+  },
+  {
+   "id": "Welcome-48",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Health Connect\"",
+   "literal": true,
+   "mustShow": "Health Connect"
+  },
+  {
+   "id": "Welcome-49",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Just a widget\"",
+   "literal": true,
+   "mustShow": "Just a widget"
+  },
+  {
+   "id": "Welcome-50",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Keep your home screen. Add Skye as one widget.\"",
+   "literal": true,
+   "mustShow": "Keep your home screen. Add Skye as one widget."
+  },
+  {
+   "id": "Welcome-51",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Match phone\"",
+   "literal": true,
+   "mustShow": "Match phone"
+  },
+  {
+   "id": "Welcome-52",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Money notifications\"",
+   "literal": true,
+   "mustShow": "Money notifications"
+  },
+  {
+   "id": "Welcome-53",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Reads M-Pesa notifications on this phone. Shows what is safe to spend.\"",
+   "literal": true,
+   "mustShow": "Reads M-Pesa notifications on this phone. Shows what is safe to spend."
+  },
+  {
+   "id": "Welcome-54",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Reads your calendar. Warns about clashes and deadlines.\"",
+   "literal": true,
+   "mustShow": "Reads your calendar. Warns about clashes and deadlines."
+  },
+  {
+   "id": "Welcome-55",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Replaces your home screen. Everything Skye knows meets on Home.\"",
+   "literal": true,
+   "mustShow": "Replaces your home screen. Everything Skye knows meets on Home."
+  },
+  {
+   "id": "Welcome-56",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Skye home screen (recommended)\"",
+   "literal": true,
+   "mustShow": "Skye home screen (recommended)"
+  },
+  {
+   "id": "Welcome-57",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Steps and sleep from your phone or any watch.\"",
+   "literal": true,
+   "mustShow": "Steps and sleep from your phone or any watch."
+  },
+  {
+   "id": "Welcome-58",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Tasks & classes\"",
+   "literal": true,
+   "mustShow": "Tasks & classes"
+  },
+  {
+   "id": "Welcome-59",
+   "board": "Welcome",
+   "kind": "copy",
+   "item": "\"Usage access\"",
+   "literal": true,
+   "mustShow": "Usage access"
+  },
+  {
+   "id": "LockScreen-01",
+   "board": "LockScreen",
+   "kind": "component",
+   "item": "uses component Frame theme={{theme}} page={{noPage}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-02",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "12:50",
+   "literal": true,
+   "mustShow": "12:50"
+  },
+  {
+   "id": "LockScreen-03",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "Thursday 19 November · 27° rain",
+   "literal": true,
+   "mustShow": "Thursday 19 November · 27° rain"
+  },
+  {
+   "id": "LockScreen-04",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "CLASS MODE 13:00–16:00 · CALLS WILL BUZZ",
+   "literal": true,
+   "mustShow": "CLASS MODE 13:00–16:00 · CALLS WILL BUZZ"
+  },
+  {
+   "id": "LockScreen-05",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "SKYE · NOW",
+   "literal": true,
+   "mustShow": "SKYE · NOW"
+  },
+  {
+   "id": "LockScreen-06",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "TIME-SENSITIVE",
+   "literal": true,
+   "mustShow": "TIME-SENSITIVE"
+  },
+  {
+   "id": "LockScreen-07",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "{{n1.title}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-08",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "{{n1.text}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-09",
+   "board": "LockScreen",
+   "kind": "state",
+   "item": "shown when: n1.open",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-10",
+   "board": "LockScreen",
+   "kind": "control",
+   "item": "[button] ON MY WAY — on tap → go",
+   "literal": true,
+   "mustShow": "ON MY WAY"
+  },
+  {
+   "id": "LockScreen-11",
+   "board": "LockScreen",
+   "kind": "control",
+   "item": "[button] SKIPPING TODAY — on tap → skip",
+   "literal": true,
+   "mustShow": "SKIPPING TODAY"
+  },
+  {
+   "id": "LockScreen-12",
+   "board": "LockScreen",
+   "kind": "state",
+   "item": "shown when: n1.closed",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-13",
+   "board": "LockScreen",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undo1",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "LockScreen-14",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "SKYE · 4 MIN AGO",
+   "literal": true,
+   "mustShow": "SKYE · 4 MIN AGO"
+  },
+  {
+   "id": "LockScreen-15",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "{{n2.title}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-16",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "{{n2.text}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-17",
+   "board": "LockScreen",
+   "kind": "state",
+   "item": "shown when: n2.open",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-18",
+   "board": "LockScreen",
+   "kind": "control",
+   "item": "[button] UPDATE MY WEEK — on tap → upd",
+   "literal": true,
+   "mustShow": "UPDATE MY WEEK"
+  },
+  {
+   "id": "LockScreen-19",
+   "board": "LockScreen",
+   "kind": "control",
+   "item": "[button] NOT MINE — on tap → ign",
+   "literal": true,
+   "mustShow": "NOT MINE"
+  },
+  {
+   "id": "LockScreen-20",
+   "board": "LockScreen",
+   "kind": "state",
+   "item": "shown when: n2.closed",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "LockScreen-21",
+   "board": "LockScreen",
+   "kind": "control",
+   "item": "[button] Undo — on tap → undo2",
+   "literal": true,
+   "mustShow": "Undo"
+  },
+  {
+   "id": "LockScreen-22",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "Money heads-up",
+   "literal": true,
+   "mustShow": "Money heads-up"
+  },
+  {
+   "id": "LockScreen-23",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "Near this week's limit · unlock to see",
+   "literal": true,
+   "mustShow": "Near this week's limit · unlock to see"
+  },
+  {
+   "id": "LockScreen-24",
+   "board": "LockScreen",
+   "kind": "text",
+   "item": "1 more held until after class — not urgent",
+   "literal": true,
+   "mustShow": "1 more held until after class — not urgent"
+  },
+  {
+   "id": "LockScreen-25",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"COSC 428 due date changed?\"",
+   "literal": true,
+   "mustShow": "COSC 428 due date changed?"
+  },
+  {
+   "id": "LockScreen-26",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"COSC 428 moved to Fri 27\"",
+   "literal": true,
+   "mustShow": "COSC 428 moved to Fri 27"
+  },
+  {
+   "id": "LockScreen-27",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"COSC 435 · 13:00 · BSL303 · it’s raining\"",
+   "literal": true,
+   "mustShow": "COSC 435 · 13:00 · BSL303 · it’s raining"
+  },
+  {
+   "id": "LockScreen-28",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Class group: “deadline moved to Friday 27th”\"",
+   "literal": true,
+   "mustShow": "Class group: “deadline moved to Friday 27th”"
+  },
+  {
+   "id": "LockScreen-29",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Class mode turns on at 13:00.\"",
+   "literal": true,
+   "mustShow": "Class mode turns on at 13:00."
+  },
+  {
+   "id": "LockScreen-30",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Got it — see you at BSL303\"",
+   "literal": true,
+   "mustShow": "Got it — see you at BSL303"
+  },
+  {
+   "id": "LockScreen-31",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Ignored. Skye will learn from this.\"",
+   "literal": true,
+   "mustShow": "Ignored. Skye will learn from this."
+  },
+  {
+   "id": "LockScreen-32",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Leave in 10 min\"",
+   "literal": true,
+   "mustShow": "Leave in 10 min"
+  },
+  {
+   "id": "LockScreen-33",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Skipped. No more reminders.\"",
+   "literal": true,
+   "mustShow": "Skipped. No more reminders."
+  },
+  {
+   "id": "LockScreen-34",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Skye marks COSC 435 as skipped today.\"",
+   "literal": true,
+   "mustShow": "Skye marks COSC 435 as skipped today."
+  },
+  {
+   "id": "LockScreen-35",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Your study blocks still fit.\"",
+   "literal": true,
+   "mustShow": "Your study blocks still fit."
+  },
+  {
+   "id": "LockScreen-36",
+   "board": "LockScreen",
+   "kind": "copy",
+   "item": "\"Your week stays as it was.\"",
+   "literal": true,
+   "mustShow": "Your week stays as it was."
+  },
+  {
+   "id": "Widget-01",
+   "board": "Widget",
+   "kind": "text",
+   "item": "12:26",
+   "literal": true,
+   "mustShow": "12:26"
+  },
+  {
+   "id": "Widget-02",
+   "board": "Widget",
+   "kind": "text",
+   "item": "Thursday, 19 November",
+   "literal": true,
+   "mustShow": "Thursday, 19 November"
+  },
+  {
+   "id": "Widget-03",
+   "board": "Widget",
+   "kind": "control",
+   "item": "[link] SKYE · YOUR DAY Free for 33 min COSC 435 at 13:00 · BSL303 KSh 210 safe to spend today Two events clash at 19:00 PICK (label: Open Skye) — opens L.home",
+   "literal": true,
+   "mustShow": "SKYE · YOUR DAY Free for 33 min COSC 435 at 13:00 · BSL303 KSh 210 safe to spend today Two events clash at 19:00 PICK"
+  },
+  {
+   "id": "Widget-04",
+   "board": "Widget",
+   "kind": "list",
+   "item": "repeats over: apps",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Widget-05",
+   "board": "Widget",
+   "kind": "text",
+   "item": "{{a.g}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Widget-06",
+   "board": "Widget",
+   "kind": "text",
+   "item": "{{a.n}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Widget-07",
+   "board": "Widget",
+   "kind": "list",
+   "item": "repeats over: dock",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Widget-08",
+   "board": "Widget",
+   "kind": "text",
+   "item": "{{a.g}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Widget-09",
+   "board": "Widget",
+   "kind": "text",
+   "item": "Your own launcher stays. Skye lives in one widget.",
+   "literal": true,
+   "mustShow": "Your own launcher stays. Skye lives in one widget."
+  },
+  {
+   "id": "Frame-01",
+   "board": "Frame",
+   "kind": "text",
+   "item": "{{left}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-02",
+   "board": "Frame",
+   "kind": "text",
+   "item": "{{right}}",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-03",
+   "board": "Frame",
+   "kind": "state",
+   "item": "shown when: hasLeft",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-04",
+   "board": "Frame",
+   "kind": "control",
+   "item": "[link] {{leftAria}} — opens leftHref",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-05",
+   "board": "Frame",
+   "kind": "state",
+   "item": "shown when: hasRight",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-06",
+   "board": "Frame",
+   "kind": "control",
+   "item": "[link] {{rightAria}} — opens rightHref",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-07",
+   "board": "Frame",
+   "kind": "state",
+   "item": "shown when: hasApps",
+   "literal": false,
+   "mustShow": null
+  },
+  {
+   "id": "Frame-08",
+   "board": "Frame",
+   "kind": "control",
+   "item": "[link] Open all apps (swipe up) — opens appsHref",
+   "literal": true,
+   "mustShow": "Open all apps (swipe up)"
+  }
+ ]
+}

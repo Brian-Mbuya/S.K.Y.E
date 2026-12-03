@@ -56,6 +56,8 @@ data class HealthFacts(
     val watchDialledAt: Long? = null,
     /** The Dell's address is a Tailscale one; the phone's network has the internet; a VPN is up (null: unknown). */
     val overTailnet: Boolean = false,
+    /** Linked to a home server at all (2026-12-01): a phone on its own never hears about the Dell, sync or its updates. */
+    val linked: Boolean = true,
     val internetUp: Boolean? = null,
     val vpnUp: Boolean? = null,
     /**
@@ -212,7 +214,7 @@ object Watchdog {
                 out += Finding(HealthCheck.WATCH_LINK, since?.let { "watch link down for ${minutes(f.nowMs - it)}" } ?: "watch never linked", RecoveryAction.RELINK_WATCH)
             }
         }
-        if (HealthCheck.SYNC !in unknown && f.outboxPending > 0 && f.outboxOldestAt != null && f.nowMs - f.outboxOldestAt > OUTBOX_STUCK_MS) {
+        if (f.linked && HealthCheck.SYNC !in unknown && f.outboxPending > 0 && f.outboxOldestAt != null && f.nowMs - f.outboxOldestAt > OUTBOX_STUCK_MS) {
             val dell = f.lastSyncSuccessAt?.let { "the Dell last answered ${minutes(f.nowMs - it)} ago" } ?: "the Dell has not answered yet"
             out += Finding(HealthCheck.SYNC, "${f.outboxPending} writes queued for ${minutes(f.nowMs - f.outboxOldestAt)} — $dell", RecoveryAction.DRAIN_OUTBOX)
         }
@@ -262,7 +264,7 @@ object Watchdog {
         // P4 all day without a word). Internet up and no VPN is the phone's side, his to fix at once — unlike the Dell
         // being off, which SYNC waits six hours to say.
         val dellQuiet = f.lastSyncSuccessAt == null || f.nowMs - f.lastSyncSuccessAt > TAILSCALE_OFF_MS
-        if (f.overTailnet && f.internetUp == true && f.vpnUp == false && dellQuiet) {
+        if (f.linked && f.overTailnet && f.internetUp == true && f.vpnUp == false && dellQuiet) {
             val since = f.lastSyncSuccessAt?.let { "the Dell last heard from Skye ${minutes(f.nowMs - it)} ago" } ?: "the Dell has not heard from Skye"
             out += Finding(HealthCheck.TAILSCALE, "Tailscale is off on this phone, so $since — turn it on", RecoveryAction.NONE)
         }
@@ -270,7 +272,7 @@ object Watchdog {
         // data raised "Updates · 1 OFF"): said only when nothing has answered for UPDATE_QUIET_MS.
         val answeredLately = f.updateCheckedAt != null && f.nowMs - f.updateCheckedAt < UPDATE_QUIET_MS
         when (f.updateOutcome) {
-            "CHECK_FAILED", "STALE_CACHE" -> if (!answeredLately)
+            "CHECK_FAILED", "STALE_CACHE" -> if (f.linked && !answeredLately)
                 out += Finding(HealthCheck.UPDATES, "the update check has not succeeded" + (f.updateCheckedAt?.let { " for ${minutes(f.nowMs - it)}" } ?: "") + " — Skye can't tell whether a newer build exists", RecoveryAction.RECHECK_UPDATES)
             // A Dell that serves an older or non-release build is not a finding (2026-11-05, Brian: the "Updates" card sat on
             // NEEDS YOU for days): his builds go on over adb, so the OTA channel is behind by design, and nothing on the

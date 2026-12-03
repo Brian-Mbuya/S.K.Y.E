@@ -96,7 +96,7 @@ class UpdateManager(
             val baseUrl = settingsStore.baseUrl.first().trimEnd('/')
             val request =
                 Request.Builder()
-                    .url("$baseUrl/app/update/check?version_code=${BuildConfig.VERSION_CODE}")
+                    .url("$baseUrl/app/update/check?version_code=${com.jarvis.app.AppVersion.code(context)}")
                     .get()
                     .build()
             val manifest =
@@ -113,8 +113,8 @@ class UpdateManager(
             val missing = runCatching { featureProbe() }.getOrDefault(emptyList())
             val report =
                 UpdateDiagnosis.diagnose(
-                    installedVersionCode = BuildConfig.VERSION_CODE,
-                    installedVersionName = BuildConfig.VERSION_NAME,
+                    installedVersionCode = com.jarvis.app.AppVersion.code(context),
+                    installedVersionName = com.jarvis.app.AppVersion.name(context),
                     manifest =
                         UpdateDiagnosis.Manifest(
                             versionCode = manifest.versionCode,
@@ -164,8 +164,8 @@ class UpdateManager(
                 UpdateUiState(
                     report =
                         UpdateDiagnosis.diagnose(
-                            installedVersionCode = BuildConfig.VERSION_CODE,
-                            installedVersionName = BuildConfig.VERSION_NAME,
+                            installedVersionCode = com.jarvis.app.AppVersion.code(context),
+                            installedVersionName = com.jarvis.app.AppVersion.name(context),
                             manifest = null,
                             failure = exc.message ?: exc::class.java.simpleName,
                             nowMillis = System.currentTimeMillis(),

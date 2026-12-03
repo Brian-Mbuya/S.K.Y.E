@@ -57,13 +57,7 @@ object NudgeNotifier {
             return
         }
         NotificationChannels.ensure(context)
-        // The wake nag is the alarm clock it claims to be: the service rings
-        // the chosen ringtone until he says he is up, page or no page.
-        if (action == "WAKE_UP") {
-            val body = reasons.take(2).joinToString("; ").replaceFirstChar { it.uppercase() }
-            AlarmService.ring(context, id, TITLES.getValue(action), body, AlarmService.MODE_WAKE)
-            return
-        }
+        // The wake nag is a notification now (2026-11-21): the Clock app is his alarm clock and rings; Skye only says it.
         val open =
             PendingIntent.getActivity(
                 context,
