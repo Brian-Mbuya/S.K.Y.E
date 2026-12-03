@@ -366,6 +366,19 @@ object ClassChanges {
     /** "ONE More DAY TO GO", "3 days left", "countdown": a poster counting down, never a timed thing on his day. */
     fun countdown(name: String): Boolean = COUNTDOWN.containsMatchIn(name)
 
+    private val RANGE = Regex("""(?i)\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b""")
+
+    /** The end of a "8:30 AM - 4:30 PM" range that starts at [start], or null. */
+    fun rangeEnd(text: String, start: LocalTime): LocalTime? =
+        RANGE.findAll(text).firstNotNullOfOrNull { m ->
+            fun h(v: String, mark: String) = v.toInt().let { x -> if (mark.equals("pm", true) && x < 12) x + 12 else if (mark.equals("am", true) && x == 12) 0 else x }
+            val endMark = m.groupValues[6]
+            val startMark = m.groupValues[3].ifEmpty { endMark }
+            val s = runCatching { LocalTime.of(h(m.groupValues[1], startMark), m.groupValues[2].ifEmpty { "0" }.toInt()) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            val e = runCatching { LocalTime.of(h(m.groupValues[4], endMark), m.groupValues[5].ifEmpty { "0" }.toInt()) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            e.takeIf { s == start && it.isAfter(start) }
+        }
+
     fun eventName(row: ScheduleChangeRow): String =
         if (Consequence.namedForChat(row)) MessageText.headline(row.excerpt) ?: row.unit else row.unit
 
@@ -481,7 +494,9 @@ object ClassChanges {
             val group = c.source.substringBefore(" · ").trim()
             if (events.any { !it.cancelled && it.slot.startTime == start.toString() && it.slot.courseTitle.substringBefore(" · ").trim().equals(group, ignoreCase = true) }) continue
             val tz = slots.firstOrNull()?.tz ?: java.time.ZoneId.systemDefault().id
-            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = start.plusHours(1).let { if (it < start) LocalTime.of(23, 59) else it }.toString(), venue = venue, tz = tz)
+            // Its own end when it said one ("8:30 AM - 4:30 PM": the exhibition, 2026-12-03, ran to 09:30 and the gym was put at 15:00).
+            val end = c.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(start) } ?: rangeEnd(c.excerpt, start) ?: start.plusHours(1).let { if (it < start) LocalTime.of(23, 59) else it }
+            val slot = CachedSlot(id = "event:${c.id}", courseId = "", courseCode = name, courseTitle = c.source, weekday = weekday, startTime = start.toString(), endTime = end.toString(), venue = venue, tz = tz)
             events +=
                 when {
                     off != null -> ResolvedSlot(slot, ResolvedSlot.Status.CANCELLED, off.id, off.source)

@@ -36,3 +36,12 @@ class OneOfEachTest {
         assertNull(MessageText.headline("🎟️ Free entry"))
     }
 }
+
+class EventRangeTest {
+    @Test
+    fun `an event's own range sets its end`() {
+        assertEquals(java.time.LocalTime.of(16, 30), ClassChanges.rangeEnd("📅 Friday, December 4, 2026 · 8:30 AM - 4:30 PM", java.time.LocalTime.of(8, 30)))
+        assertEquals(java.time.LocalTime.of(21, 0), ClassChanges.rangeEnd("⏰ 7 - 9pm", java.time.LocalTime.of(19, 0)))
+        assertNull(ClassChanges.rangeEnd("at 8:30 AM", java.time.LocalTime.of(8, 30)))
+    }
+}

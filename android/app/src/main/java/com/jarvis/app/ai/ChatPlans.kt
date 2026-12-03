@@ -135,11 +135,22 @@ object ChatPlans {
         for ((_, lines) in recent.groupBy { it.convo }) runCatching { onLine(app, lines.maxBy { it.at }, now) }
     }
 
-    private const val RECHECKED = "rechecked_2026_12_03"
+    private const val RECHECKED = "rechecked_2026_12_03b"
 
     /** Every plan made in the last three days that is still ahead comes down (ring and task), and may be made again. */
     private suspend fun recheck(app: JarvisApp, nowMs: Long) {
         val c = app.container
+        // The posted-file titles of before ("COSC 482 — open the and end of semester project documentation (posted in Saif's
+        // group 4th year project🠩") read the new short way, on the phone and the Dell.
+        runCatching {
+            c.database.taskDao().pending().filter { " — open the " in it.title || " (posted in " in it.title }.forEach { t ->
+                val tidy = t.title.substringBefore(" (posted in ").replace(" — open the and ", " — read the ").replace(" — open the ", " — read the ").trim()
+                if (tidy != t.title) {
+                    c.database.taskDao().put(listOf(t.copy(title = tidy)))
+                    c.outbox.queueTaskEdit(t.id, t.title, com.jarvis.app.data.remote.TaskEdit(title = tidy))
+                }
+            }
+        }
         val made = c.database.eventDao().ofType(com.jarvis.app.brain.EventType.TASK_CREATED, nowMs - 3L * 24 * 60 * 60_000L)
             .filter { com.jarvis.app.brain.EventFields.string(it, "from") == "chat plan" }
             .mapNotNull { com.jarvis.app.brain.EventFields.string(it, "title") }
