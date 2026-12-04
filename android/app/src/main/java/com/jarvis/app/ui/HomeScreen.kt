@@ -20,6 +20,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -362,6 +364,9 @@ fun HomeScreen(onOpenSettings: () -> Unit, onCapture: (String) -> Unit, transluc
                 hold = hold,
                 maybe = { if (it.id.startsWith("suggest:")) vm.takeSuggestion(it) else maybe = it },
                 gym = gym,
+                notToday = { vm.blockNotToday(it) },
+                quickAdd = { k, t, d, tm, m -> vm.quickAdd(k, t, d, tm, m) },
+                labelTx = { c, who, cat, always -> vm.labelTx(c, who, cat, always) },
                 where = { where = true },
                 findWatch = { vm.findWatch() },
                 pulse = { vm.pulse() },
@@ -427,6 +432,12 @@ class HomeActions(
     val addStep: (Row, String) -> Unit = { _, _ -> },
     val later: (Row) -> Unit = {},
     val skip: (Row) -> Unit = {},
+    /** A plan block (BODY's gym card): not today. */
+    val notToday: (Row) -> Unit = {},
+    /** TASKS' quick add: kind (EVENT / TASK / REMINDER), words, day, time, minutes. */
+    val quickAdd: (String, String, java.time.LocalDate, java.time.LocalTime?, Int) -> Unit = { _, _, _, _, _ -> },
+    /** MONEY: label a payment (code, payee, category, for every payment to that payee). */
+    val labelTx: (String, String?, String, Boolean) -> Unit = { _, _, _, _ -> },
 )
 
 /** The home screen as a picture of [state]: no view model, no services — the same UI the launcher shows. */
@@ -1599,6 +1610,8 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
     val scope = when (page) { JarvisPage.BODY -> com.jarvis.app.brain.RecScope.BODY; JarvisPage.MONEY -> com.jarvis.app.brain.RecScope.MONEY; JarvisPage.TASKS, JarvisPage.TODAY, JarvisPage.WEEK -> com.jarvis.app.brain.RecScope.TASKS; else -> null }
     val line = scope?.let { state.recs?.tabs?.get(it) }.orEmpty()
     val up = scope?.let { state.recs?.promoted?.get(it) } ?: 0
+    var adding by remember { mutableStateOf<java.time.ZonedDateTime?>(null) }
+    var labelling by remember { mutableStateOf<com.jarvis.app.data.local.LedgerRow?>(null) }
     Box(Modifier.fillMaxSize().then(if (translucent) Modifier else if (hud) Modifier.hudGround() else Modifier.background(JarvisColors.Background))) {
         // In the frame (roadmap M2): clear of its side rails, fading out where the page scrolls under the dock.
         // BODY fits one screen and never scrolls (2026-11-05): on the launcher a swipe up is the drawer, so a page that
@@ -1607,17 +1620,28 @@ private fun LauncherPage(state: HomeUiState, systems: List<SystemItem>, actions:
         Column(Modifier.fillMaxSize().padding(bottom = if (line.isNotEmpty() && !fits) CommsLineRoom else 0.dp).then(if (hud && !fits) Modifier.fadeBottom() else Modifier).then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = if (hud) SafeArea.Side else 18.dp)) {
             when (page) {
                 JarvisPage.INBOX -> HudInbox(state, actions)
-                JarvisPage.BODY -> HudBody(state, actions, Modifier.weight(1f))
+                JarvisPage.BODY -> BodyToday(state, actions, Modifier.weight(1f))
                 JarvisPage.TODAY -> HudToday(state, actions)
                 JarvisPage.WEEK -> HudWeek(state)
-                JarvisPage.TASKS -> HudTasks(state, actions)
-                JarvisPage.MONEY -> HudMoney(state)
+                JarvisPage.TASKS -> HudTasks(state, actions, onAdd = { adding = it ?: java.time.ZonedDateTime.now() })
+                JarvisPage.MONEY -> MoneyTabs(state, actions, onLabel = { labelling = it })
                 JarvisPage.ALL -> Unit
             }
             // Room above the Comms Line, so it never covers the page (spec §8).
             Spacer(Modifier.height(if (line.isNotEmpty() && fits) 28.dp + CommsLineRoom else 28.dp))
         }
         if (line.isNotEmpty() && scope != null) CommsLine(line, up, scope, actions, Modifier.align(Alignment.BottomCenter).padding(horizontal = SafeArea.Side))
+        // TASKS' + (redesign 2026-11-19): above the Comms Line, clear of the page's side rail.
+        if (page == JarvisPage.TASKS) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = SafeArea.Side + 8.dp, bottom = (if (line.isNotEmpty()) CommsLineRoom else 0.dp) + 12.dp).size(52.dp)
+                    .background(Hud.Orange, Hud.chamfer(12.dp)).clickable { adding = java.time.ZonedDateTime.now() }
+                    .semantics { contentDescription = "Add event or task" },
+                contentAlignment = Alignment.Center,
+            ) { Text("+", fontSize = 28.sp, color = Color(0xFF0B0907)) }
+            adding?.let { at -> QuickAddSheet(at, state.freeGaps, onSave = actions.quickAdd, onClose = { adding = null }) }
+        }
+        if (page == JarvisPage.MONEY) labelling?.let { row -> LabelSheet(row, state, onSave = actions.labelTx, onClose = { labelling = null }) }
         // In the launcher the one shared toast shows over the dock (redesign v2); a page draws none of its own.
         if (!translucent) state.toast?.let { message ->
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
