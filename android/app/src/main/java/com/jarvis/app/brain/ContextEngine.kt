@@ -403,11 +403,19 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 // takes with a tap (2026-10-28, Brian: "after i said no classes the day should be rescheduled without any
                 // classes only recommendations and stuff i need to approve"). What he took is a pick, and stays.
                 val freeDay = com.todaySlots.none { it.weekday == today.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
-                val offered = if (freeDay) setOf("gym", Recurring.KEY_REVISION) else emptySet()
-                val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { (sitting && it.key == Recurring.KEY_REVISION) || it.key in offered }
+                // His gym days are his word since the week's plan (2026-11-16): a day with no class still has its session,
+                // with its workout (2026-11-17: with no timetable since 11-03 every day was "free", so the gym never showed).
+                val offered = if (freeDay) setOf(Recurring.KEY_REVISION) else emptySet()
+                // A gym he took from the offers today is today's session: it takes the workout and the block goes.
+                val gymBlock = items.firstOrNull { it.key == "gym" }
+                val tookGym = gymBlock != null && picks.any { it.key.startsWith("pick:gym") }
+                val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { (sitting && it.key == Recurring.KEY_REVISION) || it.key in offered || (tookGym && it.key == "gym") }
                 // "Not today" on an offer he took drops it too (2026-10-13, Brian: "not today doesn't work" — only the
                 // routine's own blocks were filtered, so a taken walk or library sitting stayed, and its reminder rang).
-                val keptPicks = picks.filterNot { it.key in off }
+                val keptPicks =
+                    picks.filterNot { it.key in off }.map { p ->
+                        if (tookGym && gymBlock != null && p.key.startsWith("pick:gym")) p.copy(title = gymBlock.title, note = gymBlock.note, exercises = gymBlock.exercises) else p
+                    }
                 // A block he moved by hand sits where he put it (2026-10-09: "click them and set the time").
                 runCatching { PlanMoves.apply(appContext, kept + keptPicks, today) }.getOrDefault(kept + keptPicks)
             }

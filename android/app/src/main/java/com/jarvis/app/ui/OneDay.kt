@@ -82,13 +82,16 @@ data class OneDay(
             val timedIds = fixed.mapNotNull { it.taskId }.toSet()
             val cwTaskIds = coursework.mapNotNull { it.taskId }.toSet()
             val open =
-                tasks.filter { it.status == "pending" && it.id !in timedIds && it.id !in cwTaskIds }.map { t ->
-                    DayPlan.Open(t.id, t.title, firstSeen = firstSeen[t.id], place = com.jarvis.app.brain.TaskWhere.infer(t.title, t.detail).place)
+                // "going to the gym right now" is the gym, which the routine holds with its workout: never a work block
+                // of its own (2026-11-17, 691: it was placed at 00:00 and rung hourly).
+                tasks.filter { it.status == "pending" && it.id !in timedIds && it.id !in cwTaskIds && !com.jarvis.app.brain.SkyeRings.gym(it.title) }.map { t ->
+                    DayPlan.Open(t.id, com.jarvis.app.brain.SkyeRings.short(t.title), firstSeen = firstSeen[t.id], place = com.jarvis.app.brain.TaskWhere.infer(t.title, t.detail).place)
                 } +
                     coursework.map { cw ->
                         DayPlan.Open(
                             id = cw.taskId ?: "coursework:${cw.assessmentId}",
-                            title = "Work on ${cw.title}",
+                            // Short, in Skye's words: never a chat's whole line with where it was posted (2026-11-17).
+                            title = com.jarvis.app.brain.SkyeRings.work(cw.title),
                             due = cw.due?.atZone(now.zone),
                             // A CAT is revision, an assignment is writing: an hour either way, the planner splits nothing yet.
                             minutes = 60,

@@ -157,9 +157,9 @@ object Resolve {
                         assessments = plan.assessments, busyExtra = plan.busy[date].orEmpty(), revisionAt = plan.revisionAt,
                         alarms = plan.alarms, usualWake = plan.usualWake, lateWake = plan.lateWake,
                     )
-                // A day with no class holds the gym and revision as offers (2026-10-28).
+                // A day with no class holds revision as an offer (2026-10-28); his gym days stand (2026-11-17).
                 val classDay = daySlots.any { it.weekday == date.dayOfWeek.value - 1 && !it.id.startsWith("event:") && !it.id.startsWith("weekly:") }
-                if (classDay) planned else planned.filterNot { it.key == "gym" || it.key == "revision" }
+                if (classDay) planned else planned.filterNot { it.key == "revision" }
             }
         return items.filter { it.key != "sleep" && it.key != "wind_down" }.map { item ->
             val over = (item.end ?: item.start).isBefore(ctx.now)

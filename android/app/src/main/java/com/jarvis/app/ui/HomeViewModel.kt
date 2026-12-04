@@ -768,7 +768,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         // His timed tasks stand in the day with everything else (2026-11-13): the timeline, the ring and NEXT read this.
         val timedTasks =
             runCatching { TaskTimes.commitments(ctx.tasks, com.jarvis.app.brain.CheckIns.dueTasks(container.appContext), now) { com.jarvis.app.brain.CourseworkBook.isCoursework(it) } }.getOrDefault(emptyList())
-        val commitments = (Headlines.upcoming(ctx) + timedTasks).sortedBy { it.start }
+        // One row per thing (2026-11-17): Skye's rings left behind by a moved slot, and his "going to the gym" beside
+        // today's session, are not rows of their own.
+        val stray = runCatching { com.jarvis.app.brain.DayPins.strayRings(container.appContext, Headlines.upcoming(ctx), now.toLocalDate()) }.getOrDefault(emptySet())
+        val commitments =
+            (Headlines.upcoming(ctx).filterNot { it.key in stray } + timedTasks.filterNot { Headlines.gymSaid(ctx, it.title, it.start.toInstant().toEpochMilli()) })
+                .sortedBy { it.start }
         val insight = if (ctx.money == null) null else runCatching { com.jarvis.app.sensors.MoneyInsights.of(container.database.ledgerDao().since(now.toInstant().toEpochMilli() - com.jarvis.app.sensors.MoneyInsights.LOOKBACK_DAYS * 86_400_000L), now, ctx.budgets) }.getOrNull()
         // One status per thing on TODAY and tomorrow, from the resolver WEEK and every surface read (step 4, spec §5).
         val statuses = runCatching { com.jarvis.app.ui.Resolve.range(ctx, now.toLocalDate(), now.toLocalDate().plusDays(1), eventsToday).associateBy { it.id } }.getOrDefault(emptyMap())
