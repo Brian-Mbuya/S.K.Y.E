@@ -321,7 +321,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
                 // "Not today" takes today's block off; the routine itself is untouched (repair notes S).
                 val off = runCatching { NotToday.keys(appContext, today) }.getOrDefault(emptySet())
                 // What he took from the suggestions today ([DayOptimizer]) is in his day like any block.
-                val picks = runCatching { DayOptimizer.asItems(DayOptimizer.picks(appContext, today), now.zone) }.getOrDefault(emptyList())
+                val picks = runCatching { DayOptimizer.asItems(DayOptimizer.live(DayOptimizer.picks(appContext, today), nowMs, sig.resolved?.place), now.zone) }.getOrDefault(emptyList())
                 // A sitting he took at the library is that day's revision, not a second one.
                 val sitting = picks.any { it.key.startsWith("pick:study:") }
                 val kept = (if (off.isEmpty()) items else items.filterNot { it.key in off }).filterNot { sitting && it.key == Recurring.KEY_REVISION }
@@ -530,7 +530,7 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             wakeFirm = RoutinePlanner.wakeFirm(inputs.routine, com.todaySlots, now.toLocalDate(), now.zone, day.plan.alarms[now.toLocalDate()]),
             routineToday = day.routineToday, workout = day.workout, gymTicks = day.ticks, gymSkips = day.skips, gymSession = inputs.session, money = money.money, budgets = money.budgets,
             changes = com.changes, travelHistory = cls.travel, nextClass = cls.nextClass, interventions = emptyList(), watch = WatchState(), nagsEnabled = true,
-            coursework = com.coursework,
+            coursework = com.coursework, upNow = upNow(sig, now.toInstant().toEpochMilli()),
         )
 
     // --- phase 6: what Jarvis would say --------------------------------------------------
@@ -877,12 +877,13 @@ class ContextEngine(private val container: AppContainer, private val appContext:
         val nowMs = now.toInstant().toEpochMilli()
         val watchHourly = runCatching { com.jarvis.app.sensors.BodyLog.watchSteps(app, today) }.getOrNull()
         val phoneHourly = runCatching { BodySense.phoneHourly(com.jarvis.app.sensors.BodyLog.phoneSamples(app), today, now.zone) }.getOrNull()
-        val steps = BodySense.steps(watchHourly, phoneHourly)
-        val stepsToday = listOfNotNull(steps?.total, ctx.watch.stepsToday).maxOrNull()
+        val steps = BodySense.steps(watchHourly, phoneHourly, ctx.watch.stepsToday)
+        val stepsToday = steps?.total ?: ctx.watch.stepsToday
         // Last night as the screen saw it, kept once he is up.
         runCatching {
             val from = today.minusDays(1).atTime(18, 0).atZone(now.zone).toInstant().toEpochMilli()
-            Sensors.screenMarks(app, from, nowMs)?.let { marks -> BodySense.screenNight(marks, today, now.zone, nowMs)?.let { com.jarvis.app.sensors.BodyLog.putNight(app, "phone", it) } }
+            // The screen, and the apps he opens: his screen never sleeps, so the screen alone never shows a night.
+            Sensors.activityMarks(app, from, nowMs)?.let { marks -> BodySense.screenNight(marks, today, now.zone, nowMs)?.let { com.jarvis.app.sensors.BodyLog.putNight(app, "phone", it) } }
         }
         val nights =
             runCatching { BodySense.nights(com.jarvis.app.sensors.BodyLog.nights(app, "watch"), ctx.sleepNights, com.jarvis.app.sensors.BodyLog.nights(app, "phone")) }.getOrDefault(ctx.sleepNights)
@@ -913,7 +914,9 @@ class ContextEngine(private val container: AppContainer, private val appContext:
             ).toMutableList()
         val next = ctx.nextClass
         val leaving = next?.leaveAt?.takeIf { next.state in setOf(ClassState.UPCOMING, ClassState.PREPARE, ClassState.LEAVE_NOW) }
-        BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), weather?.now, weather?.rainNext3h)?.let { notices += it }
+        // "Raining now" only from a reading of the last hour and a half; an older one says nothing about now (2026-10-09).
+        val fresh = weather?.takeIf { nowMs - it.at in 0..90 * 60_000L }
+        BodySense.rain(now, leaving, next?.code, Links.online(next?.venue.orEmpty()), fresh?.now, weather?.takeIf { nowMs - it.at in 0..3 * 60 * 60_000L }?.rainNext3h)?.let { notices += it }
         BodySense.watchOff(now, ctx.watch.connected, ctx.watch.lastSeenAt, ctx.watch.linkLostAt, awake)?.let { notices += it }
         return ctx.copy(
             watch = ctx.watch.copy(stepsToday = stepsToday),

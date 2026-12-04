@@ -59,16 +59,32 @@ class OffersTest {
     }
 
     @Test
+    fun `at the library, or after a long sitting, no sitting is offered`() {
+        // 2026-10-09: five hours at the library, "Revise COSC 464" offered every quarter hour.
+        val there = day(revision = false).copy(place = "LIBRARY")
+        assertTrue(DayOptimizer.suggest(there, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).none { it.kind == "study" })
+        val sat = Session(SessionKind.STUDY, ms(9), ms(11), 0.6, Provenance.INFERRED, listOf("study apps"))
+        assertTrue(DayOptimizer.suggest(day(revision = false).copy(sessions = listOf(sat)), extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).none { it.kind == "study" })
+        assertTrue(DayOptimizer.suggest(day(revision = false), extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).any { it.kind == "study" })
+    }
+
+    @Test
     fun `where he usually goes next is offered before he says it`() {
         val ctx = day(revision = false).copy(nextPlace = Predictor.PlacePrediction("LIBRARY", 0.6, 9, listOf("Fri afternoons")))
         val s = DayOptimizer.suggest(ctx, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate()))
         // The study offer already goes to the library; a separate "off to the library" is not added on top.
         assertTrue(s.any { it.kind == "study" && it.place == "LIBRARY" })
         assertTrue(s.none { it.kind == "place" })
-        val town = day(revision = false).copy(nextPlace = Predictor.PlacePrediction("TOWN", 0.5, 7, emptyList()), coursework = emptyList())
+        val town = day(revision = false).copy(nextPlace = Predictor.PlacePrediction("TOWN", 0.5, 7, emptyList(), when_ = "on weekday afternoons"), coursework = emptyList())
         val offer = DayOptimizer.suggest(town, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).single { it.kind == "place" }
         assertEquals("Off to the town", offer.title)
-        assertEquals("you usually go about now (50%)", offer.why)
+        assertEquals("you often go on weekday afternoons (50%)", offer.why)
+        // A guess resting on every move at any hour says nothing about now (2026-10-09: "when have I even gone to
+        // the library at this time"), and a place predictor right 32 times in 109 has not earned an offer.
+        val untimed = town.copy(nextPlace = Predictor.PlacePrediction("TOWN", 0.5, 7, emptyList()))
+        assertTrue(DayOptimizer.suggest(untimed, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).none { it.kind == "place" })
+        val poor = town.copy(predictionAccuracy = listOf(Accuracy(PredictionKind.PLACE, 32, 109, null)))
+        assertTrue(DayOptimizer.suggest(poor, extra = DayOptimizer.Inputs(lastGym = now.toLocalDate())).none { it.kind == "place" })
     }
 
     @Test
