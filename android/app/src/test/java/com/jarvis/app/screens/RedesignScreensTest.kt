@@ -167,6 +167,46 @@ class RedesignScreensTest {
             Chrome(1) { HomePage(day.copy(nextUp = day.nextUp?.copy(label = "NEXT", title = "COSC 435", meta = "BSL303", whenText = "13:00–16:00", live = false), ring = com.jarvis.app.ui.Ring(0.2f, "in 33", "MIN"), cancelledToday = listOf(com.jarvis.app.ui.Cancelled("COSC 428", "10:00", 5, true))), emptyList(), emptyList(), actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) }
         }
 
+    /**
+     * HOME after the one-Skye build (2026-11-17): she just did something (teal ring, her first-person line with the
+     * DID face, "I did 3 things today"), and the day's pressing cards still below. Drawn for Brian's before/after.
+     */
+    private val acted by lazy {
+        val now = System.currentTimeMillis()
+        day.copy(
+            alerts = emptyList(),
+            waiting = emptyList(),
+            body = day.body.copy(coach = listOf("Sleep earlier: last night you were asleep at 03:13, about four hours past your 23:00 target.")),
+            skyeLog =
+                listOf(
+                    com.jarvis.app.brain.SkyeLog.Entry("change:7", now - 10 * 60_000L, "I moved COSC 434 to 14:00 on Wed 14 Oct. The class group said so.", com.jarvis.app.brain.SkyeLog.FROM_MESSAGES, "change:7"),
+                    com.jarvis.app.brain.SkyeLog.Entry("plan:t1", now - 3 * 60 * 60_000L, "I planned the 464 notes for 15:00. CAT on Friday.", com.jarvis.app.brain.SkyeLog.FROM_PLAN, "plan:t1"),
+                    com.jarvis.app.brain.SkyeLog.Entry("ringer", now - 4 * 60 * 60_000L, com.jarvis.app.brain.SkyeLog.SILENCED, com.jarvis.app.brain.SkyeLog.FROM_PLACE),
+                ),
+        )
+    }
+
+    @Test
+    fun `after, she just acted`() = render("after-home-acted") { Chrome(1) { HomePage(acted, emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } }
+
+    @Test
+    fun `after, she needs you`() = render("after-home-needs-you") { Chrome(1) { HomePage(acted.copy(alerts = day.alerts), emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } }
+
+    @Test
+    fun `after, a guess`() =
+        render("after-home-unsure") {
+            Chrome(1) {
+                HomePage(
+                    acted.copy(
+                        skyeLog = emptyList(),
+                        nextUp = day.nextUp?.copy(label = "NEXT", title = "COSC 482 group meeting", whenText = "22:00", meta = "online · from the class chat", live = false, kind = Commitment.Kind.EVENT),
+                        today = listOf(com.jarvis.app.ui.Row(id = "m", time = "22:00", title = "COSC 482 group meeting", meta = "", pill = "", fixed = true, at = null, status = com.jarvis.app.ui.CommitStatus.PREDICTED)),
+                    ),
+                    emptyList(), forNow, actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {},
+                )
+            }
+        }
+
     /** The same HOME with his font size at 1.15 (the canvas's "Done when"): nothing may cross a rail. */
     @Test
     fun `home large text`() = render("redesign-home-115") { Large { Chrome(1) { HomePage(day, emptyList(), emptyList(), actions, onAnswer = {}, onJarvis = {}, onOpenSettings = {}) } } }
